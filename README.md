@@ -1,0 +1,62 @@
+# EVE industry tools
+
+Three EVE Online industry calculators that run entirely in your browser. They are ported from [Triff.Tools](https://github.com/NarcisussX/Triff.Tools-Source) by NarcisussX, which has shut down.
+
+**Use them here: <https://thelleve.github.io/industry-tools/>**
+
+- **Reactions:** profit for every reaction formula at any number of runs, buying the intermediates or making them, with job fees, taxes and material rigs.
+- **Planetary industry:** pick your planet types to see what they can make, what you would have to buy in, and the profit.
+- **Ore reprocessing:** the cheapest or smallest load of compressed ore that covers the minerals you need.
+
+## What they can't see
+
+- Reactions: job time, so there is no ISK per hour. Type in your system's cost index yourself.
+- Planetary industry: customs office tax, and how much your planets yield.
+- Ore reprocessing: prices are for the cheapest orders, so large plans cost more than shown. It warns you when a hub has too little on sale. Reprocessing tax is not included.
+
+## What changed from Triff.Tools
+
+The maths is tested against the original code's results. These differences are deliberate:
+
+**All three**
+- Settings are saved in your browser, not in an account.
+- An item nobody is trading shows "No price". Reactions counted it as free, and ore plans gave it a huge made-up cost.
+
+**Reactions**
+- You choose the number of runs. Triff worked out a single run, which made chains look worse because most of each intermediate batch was wasted.
+- An intermediate needed in two places is made in one job.
+- Materials are rounded the way the game does it: once per job, and never below one per run.
+- The eight unrefined mineral formulas are included.
+- The structure choice is gone. Between an Athanor and a Tatara, it only changed job time, which was never shown.
+
+**Ore reprocessing**
+- Yields and volumes come from current game data. Eight of the 28 ores were out of date. For example, Crokite was missing its Nocxium.
+- II, III and IV-Grade ores can be used. The 0-Grade ores are left out.
+- If nothing you allow makes one mineral, the rest of the plan is still worked out properly.
+- The "avg_price" option is gone. It had no data behind it.
+
+## Where the data comes from
+
+- **Prices:** [Fuzzwork](https://market.fuzzwork.co.uk/), or [ESI](https://developers.eveonline.com/), EVE's public API, if Fuzzwork is down. Job fees use ESI's adjusted prices.
+- **Recipes:** `data/`, built from [EVE's static data](https://developers.eveonline.com/static-data) by `scripts/build-data.mjs` and refreshed weekly.
+- **Which planets have which resources:** a table in `calc/pi.js`, because the static data doesn't say.
+
+## Changing it
+
+There is no build step and nothing to install. You need Node 22 or later for the tests.
+
+```
+npm run serve    # then open http://localhost:8080
+npm test
+npm run data     # rebuild data/ from the current static data
+```
+
+`calc/` holds the maths, `lib/` the shared code, and each tool has its own folder. Pushing to `main` runs the tests and then updates the site.
+
+GitHub pauses the weekly refresh if the repository sees no activity for 60 days. The date at the bottom of each page shows how old the recipes are.
+
+## Licence
+
+GPL-3.0-or-later, the same as Triff.Tools. See `LICENSE`. `vendor/solver.js` is [javascript-lp-solver](https://github.com/JWally/jsLPSolver) 0.4.24, in the public domain.
+
+EVE Online and the EVE logo are the registered trademarks of CCP hf. All rights are reserved worldwide. This is a fan-made tool. CCP hf. does not endorse it and is not affiliated with it.

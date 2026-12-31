@@ -1,0 +1,42 @@
+name: Test and publish
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 13 * * 4'     # weekly, to pick up changes to the game's recipes
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Rebuild recipes from the game's static data
+        if: github.event_name != 'push'
+        run: npm run data
+      - run: npm test
+      - name: Commit recipe changes
+        if: github.event_name != 'push'
+        run: |
+          git diff --quiet data && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Update recipes from the game static data' data
+          git push
+      - name: Collect the site
+        run: mkdir _site && cp -r index.html LICENSE lib calc data vendor reactions pi reprocessing _site
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/deploy-pages@v5
+        id: deploy

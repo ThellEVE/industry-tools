@@ -1,5 +1,5 @@
 :root{color-scheme:dark;--bg:#15181a;--pane:#1d2123;--line:#33393c;--ink:#e9ebe8;--mut:#9da6a8;--acc:#8fd0c4;--warn:#f0b35e;--ok:#86c98d;--neg:#e3788c}
-*{box-sizing:border-box;min-width:0}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-variant-numeric:tabular-nums}
 header,main,footer{max-width:1480px;margin:auto;padding:0 20px}
 header{padding-top:18px}a{color:var(--acc)}
@@ -26,7 +26,7 @@ small{display:block;font-size:13px;color:var(--mut);overflow-wrap:anywhere}.mut{
 .more>td{background:var(--pane);padding:16px}.cols{display:flex;flex-wrap:wrap;gap:22px 40px}.cols>div{flex:1 1 270px}
 ul{margin:0;padding:0;list-style:none}ul.lines li{display:flex;justify-content:space-between;gap:14px;padding:4px 0;border-bottom:1px solid var(--line);font-size:14px}ul.lines li.sum{border:0;font-weight:600}
 ul.tree{font-size:14px}ul.tree ul{margin-left:9px;padding-left:16px;border-left:1px solid var(--line)}ul.tree li{padding:3px 0}ul.tree img{vertical-align:middle;margin-right:7px}
-.panes{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}.pane{background:var(--pane);border-radius:8px;padding:16px}.pane h2{font-size:16px;margin:0 0 12px}
+.panes{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}.pane{background:var(--pane);border-radius:8px;padding:16px}.pane.full{grid-column:1/-1}.families{display:flex;flex-wrap:wrap;gap:0 40px}.pane h2{font-size:16px;margin:0 0 12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}.grid input,.grid select{width:100%}
 .check{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink)}fieldset{border:0;margin:0 0 12px;padding:0}legend{padding:0;margin-bottom:6px;font-size:13px;color:var(--mut)}.checks{display:flex;flex-wrap:wrap;gap:6px 16px}
 footer{padding-block:28px 40px;font-size:13px;color:var(--mut)}footer p{margin:5px 0;max-width:95ch}

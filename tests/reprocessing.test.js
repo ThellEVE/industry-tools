@@ -22,7 +22,7 @@ test('the best possible setup refines 90.63%', () => {
 });
 test('reads rates and pasted minerals the way people write them', () => {
   assert.deepEqual(['89.6', '89.6 %', '0.896', '250', 'x'].map(v => +parseRate(v).toFixed(6)), [0.896, 0.896, 0.896, 1, 0]);
-  assert.deepEqual(parseNeeds('100,000 Tritanium\nPyerite\t2.500.000\nnocxium x5000\nTritanium 1\nTotal 5'), { Tritanium: 100001, Pyerite: 2500000, Nocxium: 5000 });
+  assert.deepEqual(parseNeeds('100,000 Tritanium\nPyerite\t2.500.000\nnocxium x5000\nIsogen 2.5\nZydrine 1,234.00\nTritanium 1\nTotal 5'), { Tritanium: 100001, Pyerite: 2500000, Nocxium: 5000, Isogen: 2, Zydrine: 1234 });
 });
 
 const mine = json('data/ores.json'), sell5 = o => prices[o.typeId]?.sell5 ?? null;
@@ -52,4 +52,9 @@ test('ore yields that Triff.Tools had wrong are current', () => {
   assert.ok(o('Crokite').perBatch.Nocxium > 0); assert.equal(o('Ueganite').typeId, 82308);
   for (const base of new Set(mine.map(x => x.base))) assert.ok(o(base), `${base} has a base grade`);
   assert.ok(ores.every(t => o(t.name)), 'every ore Triff.Tools offered is still here');
+});
+test('a mineral nothing can make does not spoil the plan for the rest', () => {
+  const some = mine.filter(o => o.base !== 'Mercoxit'), go = need => planOres(some, need, sell5, { rate: 0.86, strategy: 'cost' }, solver), { Morphite, ...rest } = NEED;
+  const x = go(NEED), y = go(rest);
+  assert.deepEqual(x.short, { Morphite }); assert.deepEqual(x.rows, y.rows);
 });
