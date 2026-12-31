@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { piProducts, FOUND_ON, PLANETS } from '../calc/pi.js';
+import { json, prices } from './helpers.js';
+
+const items = json('data/pi.json');
+const near = (a, b, what) => a == null || b == null ? assert.equal(a, b, what) : assert.ok(Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)), `${what}: ${a} is not ${b}`);
+const pairs = a => a.map(x => [x.id, x.qty]).sort((a, b) => a[0] - b[0]);
+
+test('matches Triff.Tools for every product, planet choice and price mode', () => {
+  const SUPPLY = { fully_local: 'full', partial: 'part', import_required: 'none', not_priced: 'unpriced' };
+  let n = 0;
+  for (const ref of json('tests/fixtures/pi.json')) {
+    const mine = new Map(piProducts(items, prices, ref.selectedPlanets, ref.marketMode).map(p => [p.id, p]));
+    for (const r of ref.products) {
+      const p = mine.get(r.id), at = `${p?.name} with ${ref.selectedPlanets.join('+') || 'no planets'}, ${ref.marketMode}`;
+      assert.equal(p.supply, SUPPLY[r.viability], at);
+      near(p.value, r.output, at); near(p.costs.chain, r.chainCost, at); near(p.costs.all, r.importCost, at); near(p.costs.step, r.stepCost, at);
+      near(p.profit.chain, r.chain, at); near(p.profit.all, r.all, at); near(p.profit.step, r.step, at); near(p.margin, r.margin, at);
+      for (const [a, b] of [[pairs(p.grown), r.p0], [pairs(p.bought), r.buy]]) { b.sort((x, y) => x[0] - y[0]); assert.deepEqual(a.map(x => x[0]), b.map(x => x[0]), at); a.forEach((x, i) => near(x[1], b[i][1], at)); }
+      n++;
+    }
+  }
+  assert.equal(n, 16 * 68);
+});
+test('every raw resource has at least one planet type', () => {
+  for (const i of items.filter(i => i.tier === 'P0')) assert.ok(FOUND_ON[i.id]?.every(p => PLANETS.includes(p)), i.name);
+});
+test('a missing price is unknown, not free', () => {
+  const p1 = items.find(i => i.tier === 'P1'), p = piProducts(items, { ...prices, [p1.id]: { sell: null, buy: null } }, [], 'sell');
+  const user = p.find(x => x.tier === 'P2' && x.bought.some(b => b.id === p1.id));
+  assert.equal(user.profit.chain, null); assert.equal(user.supply, 'unpriced'); assert.deepEqual(user.unpriced, [p1.name]);
+});

@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Planetary industry profit</title><link rel="stylesheet" href="../lib/style.css"></head><body>
+<header><nav aria-label="Tools"><a href="../reactions/">Reactions</a><a href="./" aria-current="page">Planetary industry</a><a href="../reprocessing/">Ore reprocessing</a></nav>
+<h1>Planetary industry profit</h1>
+<form id="form" autocomplete="off">
+<div class="f">Planets you have<div class="chips" id="planets" role="group" aria-label="Planets you have"></div></div>
+<label>Prices<select id="mode"></select></label>
+<label>Tier<select id="tier"></select></label>
+<label>Supply<select id="supply"></select></label>
+<label>Search<input id="q" type="search" class="wide" placeholder="Product or ingredient" spellcheck="false"></label></form>
+<div class="bar"><span id="status">Loading prices</span><button type="button" id="refresh">Refresh prices</button></div></header>
+<main id="out"></main><footer id="foot"></footer>
+<script type="module" src="page.js"></script></body></html>
