@@ -24,6 +24,7 @@ The maths is tested against the original code's results. These differences are d
 
 **Planetary industry**
 - Naming a system picks its planet types. Shattered and Scorched Barren planets are left out, as they can't have a colony.
+- P1 profits that came from buying a P1 and selling it again are left blank.
 
 **Reactions**
 - You choose the number of runs. Triff worked out a single run, which made chains look worse because most of each intermediate batch was wasted.

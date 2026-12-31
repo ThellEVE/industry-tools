@@ -13,7 +13,9 @@ const st = settings('pi', { system: '', planets: [], mode: 'sell', tier: 'all', 
   { planets: v => v.every(p => PLANETS.includes(p)), mode: Object.keys(MODES), tier: TIERS.map(t => t[0]), supply: ['all', ...SUPPLY_ORDER], sort: COLS.map(c => c[0]), dir: [1, -1] });
 let items = [], systems = null, market = null, error = '', open = 0;
 
-const value = { name: p => p.name, tier: p => p.tier, supply: p => SUPPLY_ORDER.indexOf(p.supply), missing: p => p.bought.length, chain: p => p.profit.chain, all: p => p.profit.all, step: p => p.profit.step, margin: p => p.margin };
+// Buying a P1 to sell the same P1 isn't making anything, so those profits are left blank.
+const isP1 = p => p.tier === 'P1', cantMake = p => isP1(p) && p.bought.length > 0, NA = '<span class="mut">–</span>';
+const value = { name: p => p.name, tier: p => p.tier, supply: p => SUPPLY_ORDER.indexOf(p.supply), missing: p => isP1(p) ? null : p.bought.length, chain: p => cantMake(p) ? null : p.profit.chain, all: p => isP1(p) ? null : p.profit.all, step: p => p.profit.step, margin: p => cantMake(p) ? null : p.margin };
 const words = p => [p.name, p.tier, ...p.direct.map(x => x.name), ...p.bought.map(x => x.name), ...p.grown.map(x => x.name)].join(' ').toLowerCase();
 const lines = (rows, cost, empty) => rows.length ? `<ul class="lines">${rows.map(x => `<li><span>${num(x.qty, 2)} x ${esc(x.name)}</span><span>${cost(x)}</span></li>`).join('')}</ul>` : `<p>${empty}</p>`;
 
@@ -24,17 +26,18 @@ function tree(n) {
 }
 function detail(p) {
   return `<tr class="more"><td colspan="${COLS.length}"><div class="cols">
-<div><h4>One factory cycle, ${num(p.quantity)} made</h4><ul class="lines"><li><span>Sells for</span><span>${isk(p.value)}</span></li><li><span>P1 you buy in</span><span>${isk(p.costs.chain)}</span></li><li class="sum"><span>Profit from your planets</span><span>${profit(p.profit.chain)}</span></li></ul>
+<div><h4>One factory cycle, ${num(p.quantity)} made</h4><ul class="lines"><li><span>Sells for</span><span>${isk(p.value)}</span></li>${isP1(p) ? '' : `<li><span>P1 you buy in</span><span>${isk(p.costs.chain)}</span></li>`}<li class="sum"><span>Profit from your planets</span><span>${cantMake(p) ? NA : profit(p.profit.chain)}</span></li></ul>
 ${p.unpriced.length ? `<p class="warn">No Jita price for ${esc(list(p.unpriced))}.</p>` : ''}</div>
-<div><h4>P1 to buy in</h4>${lines(p.bought, x => isk(x.cost), 'None. Your planets make all of it.')}</div>
-<div><h4>Raw resources from your planets</h4>${lines(p.grown, x => `<span class="mut">${x.planets.filter(q => st.planets.includes(q)).join(', ')}</span>`, 'None. Pick your planets above.')}</div>
+${isP1(p) ? `<div><h4>Where it can be made</h4><p>${p.direct.map(x => `Needs ${esc(x.name)}, found on ${list(x.planets)} planets.`).join(' ')}${cantMake(p) && st.planets.length ? ' You have none of these, so your planets can’t make it.' : ''}</p></div>`
+  : `<div><h4>P1 to buy in</h4>${lines(p.bought, x => isk(x.cost), 'None. Your planets make all of it.')}</div>`}
+<div><h4>Raw resources from your planets</h4>${lines(p.grown, x => `<span class="mut">${x.planets.filter(q => st.planets.includes(q)).join(', ')}</span>`, st.planets.length ? 'None.' : 'None. Pick your planets above.')}</div>
 <div><h4>Last step only, buying every input</h4>${lines(p.direct, x => isk(x.cost), '')}</div>
 <div><h4>Whole chain</h4><ul class="tree">${tree(p.tree())}</ul></div></div></td></tr>`;
 }
 const row = p => `<tr><td><div class="item">${icon(p.id)}<button type="button" class="name" data-open="${p.id}" aria-expanded="${open === p.id}">${esc(p.name)}</button></div></td><td data-l="Tier">${p.tier}</td>
-<td data-l="P1 supply"><span class="${{ full: 'ok', unpriced: 'warn' }[p.supply] || ''}">${SUPPLY[p.supply]}</span></td>
-<td data-l="P1 to buy">${p.bought.length ? `${p.bought.length}<small>${esc(p.bought.slice(0, 3).map(x => x.name).join(', '))}${p.bought.length > 3 ? ', …' : ''}</small>` : '<span class="mut">None</span>'}</td>
-<td data-l="Your planets">${profit(p.profit.chain)}</td><td data-l="Buying all P1">${profit(p.profit.all)}</td><td data-l="Last step">${profit(p.profit.step)}</td><td data-l="Margin">${pct(p.margin)}</td></tr>${open === p.id ? detail(p) : ''}`;
+<td data-l="P1 supply"><span class="${{ full: 'ok', unpriced: 'warn' }[p.supply] || ''}">${isP1(p) && p.supply === 'none' ? 'Not yours' : SUPPLY[p.supply]}</span></td>
+<td data-l="P1 to buy">${isP1(p) ? NA : p.bought.length ? `${p.bought.length}<small>${esc(p.bought.slice(0, 3).map(x => x.name).join(', '))}${p.bought.length > 3 ? ', …' : ''}</small>` : '<span class="mut">None</span>'}</td>
+<td data-l="Your planets">${cantMake(p) ? NA : profit(p.profit.chain)}</td><td data-l="Buying all P1">${isP1(p) ? NA : profit(p.profit.all)}</td><td data-l="Last step">${profit(p.profit.step)}</td><td data-l="Margin">${pct(value.margin(p))}</td></tr>${open === p.id ? detail(p) : ''}`;
 
 // Says what is in the chosen system, or what went wrong.
 function showSystem(problem = '') {
@@ -63,7 +66,7 @@ function render() {
   const rows = all.filter(p => (st.tier === 'all' || p.tier === st.tier) && (st.supply === 'all' || p.supply === st.supply) && (!q || words(p).includes(q)))
     .sort((a, b) => compare(value[st.sort](a), value[st.sort](b), st.dir) || a.name.localeCompare(b.name));
   $('out').innerHTML = `<h2>${st.planets.length ? `Your planets can fully supply ${full} of ${all.length} products` : 'Pick the planets you have'}</h2>
-<p>${st.planets.length ? 'Raw resources from your planets count as free. Any P1 they can’t make is bought in.' : 'Until you do, every product is costed as if you buy all its P1.'} Profit is for one factory cycle.</p>
+<p>${st.planets.length ? 'Raw resources from your planets count as free. Any P1 they can’t make is bought in.' : 'Until you do, P2 and above are costed as if you buy all the P1.'} Profit is for one factory cycle.</p>
 ${rows.length ? `<table>${head(COLS, st)}<tbody>${rows.map(row).join('')}</tbody></table>` : '<p>No products match these filters.</p>'}`;
 }
 async function refresh(force) {
