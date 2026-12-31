@@ -6,11 +6,16 @@
 <form id="form" autocomplete="off">
 <label>System<input id="system" list="systems" placeholder="Such as Jita" spellcheck="false" aria-describedby="systeminfo"><datalist id="systems"></datalist></label>
 <div class="f">Planets you have<div class="chips" id="planets" role="group" aria-label="Planets you have"></div></div>
-<label>Prices<select id="mode"></select></label>
-<label>Tier<select id="tier"></select></label>
+<label>Prices<select id="mode"></select></label></form>
+<p id="systeminfo" role="status">Name a system to pick its planets for you.</p>
+<div class="bar"><span id="status">Loading prices</span><button type="button" id="refresh">Refresh prices</button><span id="recent"></span></div></header>
+<main><div class="tabs" id="tabs" role="tablist" aria-label="Views"><button type="button" role="tab" id="tab-products" data-tab="products" aria-controls="products">Products</button><button type="button" role="tab" id="tab-colony" data-tab="colony" aria-controls="colony">Colony plan</button></div>
+<section id="products" role="tabpanel" aria-labelledby="tab-products"><form id="filters" autocomplete="off"><label>Tier<select id="tier"></select></label>
 <label>Supply<select id="supply"></select></label>
 <label>Search<input id="q" type="search" class="wide" placeholder="Product or ingredient" spellcheck="false"></label></form>
-<p id="systeminfo" role="status" hidden></p>
-<div class="bar"><span id="status">Loading prices</span><button type="button" id="refresh">Refresh prices</button></div></header>
-<main id="out"></main><footer id="foot"></footer>
+<div id="out"></div></section>
+<section id="colony" role="tabpanel" aria-labelledby="tab-colony" hidden>
+<form id="colonyform" autocomplete="off"><label>Planets you can run<select id="slots"></select></label>
+<label>P0 per hour from each planet<input id="rate" inputmode="numeric" class="n"></label></form>
+<div id="plan"></div></section></main><footer id="foot"></footer>
 <script type="module" src="page.js"></script></body></html>

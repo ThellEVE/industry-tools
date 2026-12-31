@@ -5,13 +5,13 @@ Three EVE Online industry calculators that run entirely in your browser. They ar
 **Use them here: <https://thelleve.github.io/industry-tools/>**
 
 - **Reactions:** profit for every reaction formula at any number of runs, buying the intermediates or making them, with job fees, taxes and material rigs.
-- **Planetary industry:** name a system, or pick your planet types by hand, to see what they can make, what you would have to buy in, and the profit.
+- **Planetary industry:** name a system, or pick your planet types by hand, to see what they can make, what you would have to buy in, and the profit. For a system, it also plans what to make on each planet. Add `?system=Jita` to the address to link straight to a system.
 - **Ore reprocessing:** the cheapest or smallest load of compressed ore that covers the minerals you need.
 
 ## What they can't see
 
 - Reactions: job time, so there is no ISK per hour. Type in your system's cost index yourself.
-- Planetary industry: customs office tax, and how much your planets yield.
+- Planetary industry: customs office tax, and how much your planets yield. The colony plan assumes every planet yields the same until you type in your own figures. It doesn't check that the buildings fit your command center, and it only plans P1 and the P2 that one planet can make alone.
 - Ore reprocessing: costs use the cheapest 5% on sale, so buying most of what a hub has costs more than shown. The page marks those ores. Reprocessing tax is not included.
 
 ## What changed from Triff.Tools
@@ -25,6 +25,7 @@ The maths is tested against the original code's results. These differences are d
 **Planetary industry**
 - Naming a system picks its planet types. Shattered and Scorched Barren planets are left out, as they can't have a colony.
 - P1 profits that came from buying a P1 and selling it again are left blank.
+- The colony plan is new.
 
 **Reactions**
 - You choose the number of runs. Triff worked out a single run, which made chains look worse because most of each intermediate batch was wasted.

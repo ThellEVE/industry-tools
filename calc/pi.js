@@ -29,9 +29,10 @@ export function suggestSystems(systems, text, max = 12) {
   return out;
 }
 const roman = n => [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].reduce((s, [v, r]) => { while (n >= v) { s += r; n -= v; } return s; }, '');
-// orbits: one letter per planet, such as 'BBTG'. -> [{type, at: ['I', 'II']}] by type; a null type can't have a colony
-export const systemPlanets = orbits => [...PLANETS, null]
-  .map(type => ({ type, at: [...orbits].flatMap((c, i) => c === (type ? type[0] : '-') ? [roman(i + 1)] : []) })).filter(p => p.at.length);
+// orbits: one letter per planet, such as 'BBTG'. A null type can't have a colony.
+export const planetList = orbits => [...orbits].map((c, i) => ({ type: PLANETS.find(p => p[0] === c) ?? null, at: roman(i + 1) }));
+// The same by type: [{type, at: ['I', 'II']}]
+export const systemPlanets = orbits => { const all = planetList(orbits); return [...PLANETS, null].map(type => ({ type, at: all.filter(p => p.type === type).map(p => p.at) })).filter(p => p.at.length); };
 
 // Which side of the market inputs are bought at and products sold at.
 export const MODES = {
@@ -42,6 +43,13 @@ export const MODES = {
 const sum = values => values.reduce((t, v) => t == null || v == null ? null : t + v, 0);     // one missing price makes the total unknown
 const minus = (a, b) => a == null || b == null ? null : a - b;
 
+// How much of each item of one tier goes into qty of an item. byId: Map of the items by ID
+export function expand(byId, item, qty, tier, into = new Map()) {
+  if (item.tier === tier) into.set(item.id, (into.get(item.id) || 0) + qty);
+  else for (const r of item.recipe) expand(byId, byId.get(r.id), r.amt * qty / item.quantity, tier, into);
+  return into;
+}
+
 // items: data/pi.json. prices: {typeId: {sell, buy}}. -> one entry per P1 to P4 product, for one factory cycle's output
 export function piProducts(items, prices, planets, mode) {
   const byId = new Map(items.map(i => [i.id, i])), have = new Set(planets), { buyAt, sellAt } = MODES[mode];
@@ -49,12 +57,6 @@ export function piProducts(items, prices, planets, mode) {
   const local = i => i.tier === 'P0' ? planetsFor(i).some(p => have.has(p)) : i.tier === 'P1' && i.recipe.every(r => local(byId.get(r.id)));
   const cost = (id, qty) => { const p = prices[id]?.[buyAt]; return p == null ? null : p * qty; };
 
-  // How much of each item of one tier goes into qty of an item
-  function expand(item, qty, tier, into = new Map()) {
-    if (item.tier === tier) into.set(item.id, (into.get(item.id) || 0) + qty);
-    else for (const r of item.recipe) expand(byId.get(r.id), r.amt * qty / item.quantity, tier, into);
-    return into;
-  }
   const line = ([id, qty]) => { const i = byId.get(id); return { id, name: i.name, tier: i.tier, qty, cost: cost(id, qty), local: local(i), planets: planetsFor(i) }; };
   const byName = (a, b) => a.name.localeCompare(b.name);
   const chain = (item, qty) => ({ ...line([item.id, qty]), inputs: item.recipe.map(r => chain(byId.get(r.id), r.amt * qty / item.quantity)) });
@@ -62,9 +64,9 @@ export function piProducts(items, prices, planets, mode) {
   return items.filter(i => i.tier !== 'P0').map(item => {
     const unit = prices[item.id]?.[sellAt] ?? null, value = unit == null ? null : unit * item.quantity;
     const direct = item.recipe.map(r => line([r.id, r.amt]));
-    const p1 = [...expand(item, item.quantity, 'P1')].map(line).sort(byName), bought = p1.filter(x => !x.local);
-    const p0 = [...expand(item, item.quantity, 'P0')];
-    const grown = new Map(); for (const x of p1) if (x.local) expand(byId.get(x.id), x.qty, 'P0', grown);
+    const p1 = [...expand(byId, item, item.quantity, 'P1')].map(line).sort(byName), bought = p1.filter(x => !x.local);
+    const p0 = [...expand(byId, item, item.quantity, 'P0')];
+    const grown = new Map(); for (const x of p1) if (x.local) expand(byId, byId.get(x.id), x.qty, 'P0', grown);
     const costs = { chain: sum(p1.map(x => x.local ? 0 : x.cost)), all: sum(p1.map(x => x.cost)), step: sum(direct.map(x => x.cost)) };
     const chainProfit = minus(value, costs.chain);
     return {

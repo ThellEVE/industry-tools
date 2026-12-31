@@ -1,7 +1,8 @@
 import { $, esc, num, isk, profit, pct, icon, options, list, head, sortBy, compare, data, footer, priceNote, priceError } from '../lib/ui.js';
 import { store, settings } from '../lib/store.js';
 import { loadPrices, HUBS } from '../lib/prices.js';
-import { piProducts, findSystem, suggestSystems, systemPlanets, PLANETS, MODES } from '../calc/pi.js';
+import { piProducts, findSystem, suggestSystems, systemPlanets, planetList, PLANETS, MODES } from '../calc/pi.js';
+import { colonyPlan } from '../calc/colony.js';
 
 const MODE_NAMES = [['sell', 'Buy and sell at Jita sell'], ['buy', 'Buy and sell at Jita buy'], ['impatient', 'Buy at sell, sell at buy (instant)'], ['patient', 'Buy at buy, sell at sell (patient)']];
 const TIERS = [['all', 'All tiers'], ['P1', 'P1'], ['P2', 'P2'], ['P3', 'P3'], ['P4', 'P4']];
@@ -9,9 +10,11 @@ const SUPPLY = { full: 'All yours', part: 'Partly yours', none: 'All bought in',
 const COLS = [['name', 'Product'], ['tier', 'Tier'], ['supply', 'P1 supply'], ['missing', 'P1 to buy'], ['chain', 'Profit from your planets'], ['all', 'Profit buying all P1'], ['step', 'Profit on the last step'], ['margin', 'Margin']];
 const TEXT = ['name', 'tier', 'supply', 'missing'], SUPPLY_ORDER = Object.keys(SUPPLY);
 
-const st = settings('pi', { system: '', planets: [], mode: 'sell', tier: 'all', supply: 'all', q: '', sort: 'chain', dir: -1 },
-  { planets: v => v.every(p => PLANETS.includes(p)), mode: Object.keys(MODES), tier: TIERS.map(t => t[0]), supply: ['all', ...SUPPLY_ORDER], sort: COLS.map(c => c[0]), dir: [1, -1] });
-let items = [], systems = null, market = null, error = '', open = 0;
+const SLOTS = [1, 2, 3, 4, 5, 6], CLOSE = 0.05, TABS = ['products', 'colony'];     // one character can run six planets at most
+const st = settings('pi', { tab: 'products', slots: 5, rate: 10000, system: '', planets: [], mode: 'sell', tier: 'all', supply: 'all', q: '', sort: 'chain', dir: -1 },
+  { tab: TABS, slots: SLOTS, rate: v => v > 0, planets: v => v.every(p => PLANETS.includes(p)), mode: Object.keys(MODES), tier: TIERS.map(t => t[0]), supply: ['all', ...SUPPLY_ORDER], sort: COLS.map(c => c[0]), dir: [1, -1] });
+let items = [], systems = null, market = null, error = '', open = 0, openPlanet = '', yieldTimer = 0;
+const yields = store.get('pi.yields', {});     // {system: {planet: {resourceId: P0 per hour}}}
 
 // Buying a P1 to sell the same P1 isn't making anything, so those profits are left blank.
 const isP1 = p => p.tier === 'P1', cantMake = p => isP1(p) && p.bought.length > 0, NA = '<span class="mut">–</span>';
@@ -44,7 +47,7 @@ function showSystem(problem = '') {
   const found = st.system && systems ? systemPlanets(systems[st.system]) : [], n = found.reduce((t, p) => t + p.at.length, 0);
   const usable = found.filter(p => p.type).map(p => `${p.type} ${list(p.at)}`).join('; '), dead = found.find(p => !p.type)?.at;
   const text = problem || (n && `${st.system} has ${n} planet${n > 1 ? 's' : ''}.${usable && ` ${usable}.`}${dead ? ` You can’t put a colony on ${list(dead)}.` : ''}`);
-  $('systeminfo').textContent = text || ''; $('systeminfo').className = problem ? 'warn' : ''; $('systeminfo').hidden = !text;
+  $('systeminfo').textContent = text || 'Name a system to pick its planets for you.'; $('systeminfo').className = problem ? 'warn' : '';
 }
 // Naming a system picks its planet types, which can then be changed by hand. done: typing has finished
 function pickSystem(done) {
@@ -52,12 +55,75 @@ function pickSystem(done) {
   $('systems').innerHTML = near.length === 1 && name ? '' : options(near.map(n => [n, n]));
   if (name && name !== st.system) st.planets = systemPlanets(systems[name]).map(p => p.type).filter(Boolean);
   if (name && done) $('system').value = name;
+  if (name !== st.system) openPlanet = '';
   st.system = name || '';
+  if (systems) showInAddress(st.system);
+  if (name && done) remember(name);     // not while typing, as a longer name can start with a whole shorter one
   showSystem(done && systems && text && !name ? `No system called “${text}” has planets. Check the spelling.` : ''); render();
 }
 
+// Keeps ?system= in the address in step, so the page can be bookmarked or shared.
+function showInAddress(name) {
+  const url = new URL(location.href);
+  if ((url.searchParams.get('system') ?? '') === name) return;
+  if (name) url.searchParams.set('system', name); else url.searchParams.delete('system');
+  history.replaceState(null, '', url);
+}
+// The last few systems looked at, newest first, as in capital-finder.
+const RECENT = 6;
+function showRecent() {
+  const names = systems ? store.get('pi.recent', []).filter(n => Object.hasOwn(systems, n)) : [];
+  $('recent').innerHTML = names.length ? 'Recent: ' + names.map(n => `<button type="button" data-system="${esc(n)}">${esc(n)}</button>`).join('') : '';
+}
+function remember(name) { store.set('pi.recent', [name, ...store.get('pi.recent', []).filter(n => n !== name)].slice(0, RECENT)); showRecent(); }
+
+// ---------- Colony plan ----------
+const PLAN_COLS = ['Planet', 'Make', 'Units a day', 'ISK a day', 'Next best'].map(l => ['', l]);
+const amount = text => { const t = text.replace(/[\s,]/g, ''); return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null; };
+const less = n => n < 0.0005 ? 'about the same' : `${pct(n)} less`;
+function planetDetail(p) {
+  const raw = [...new Map(p.options.flatMap(o => o.raw).map(r => [r.id, r])).values()].sort((a, b) => a.name.localeCompare(b.name)), own = yields[st.system]?.[p.at] || {};
+  const split = p.best?.raw.length > 1 ? `<p>For ${esc(p.best.name)}, put ${list(p.best.raw.map(r => `${pct(r.share)} of your extractor heads on ${esc(r.name)}`))}. It needs two extractors and advanced factories, so check that they fit your command center.</p>` : '';
+  return `<tr class="more"><td colspan="${PLAN_COLS.length}"><div class="cols"><div><h4>What ${p.type} ${p.at} can make by itself, ISK a day</h4><ul class="lines">${p.options.map(o => `<li><span>${esc(o.name)} <span class="mut">${o.tier}</span></span><span>${isk(o.isk == null ? null : o.isk * 24)}</span></li>`).join('')}</ul></div>
+<div><h4>P0 per hour here, with every extractor head on one resource</h4><div class="yields">${raw.map(r => `<label>${esc(r.name)}<input inputmode="numeric" data-yield="${r.id}" data-planet="${p.at}" value="${own[r.id] ?? ''}" placeholder="${num(st.rate)}"></label>`).join('')}</div>
+<p>Leave a box empty to use the figure for every planet. Enter 0 if the resource isn’t worth extracting.</p>${split}</div></div></td></tr>`;
+}
+function planetRow(p, note) {
+  const b = p.best, on = openPlanet === p.at;
+  return `<tr><td><button type="button" class="name" data-planet="${p.at}" aria-expanded="${on}">${p.type} ${p.at}</button></td>
+<td data-l="Make">${b ? `<div class="item">${icon(b.id)}<div>${esc(b.name)}<small>${b.tier}${b.raw.length > 1 ? ', needs two extractors' : ''}</small></div></div>` : '<span class="mut">Nothing with a price and a yield</span>'}</td>
+<td data-l="Units a day">${b ? num(b.units * 24) : NA}</td><td data-l="ISK a day">${b ? profit(b.isk * 24) : NA}${note ? `<small>${note}</small>` : ''}</td>
+<td data-l="Next best">${p.next ? `${esc(p.next.name)}<small>${less(1 - p.next.isk / b.isk)}</small>` : NA}</td></tr>${on ? planetDetail(p) : ''}`;
+}
+function renderColony() {
+  const orbits = st.system && systems?.[st.system];
+  $('colonyform').hidden = !orbits || !market;
+  if (!orbits || !market) { $('plan').innerHTML = error ? `<h2>No prices to work with</h2><p>${error}</p>` : market && systems ? '<h2>Name a system to plan its planets</h2><p>Type it in the System box above. The plan picks what to make on each planet to earn the most.</p>' : ''; return; }
+  const usable = planetList(orbits).filter(p => p.type), on = usable.filter(p => st.planets.includes(p.type));
+  const plan = colonyPlan(items, market.prices, on, { slots: st.slots, rate: st.rate, yields: yields[st.system], mode: st.mode });
+  const { chosen, left } = plan, note = p => {
+    if (p.behind == null) return '';
+    const text = `${p.behind < 0.0005 ? 'about the same as' : `${pct(p.behind)} less than`} the last planet above`;
+    return p.behind <= CLOSE ? `<span class="warn">Close call: ${text}</span>` : text;
+  };
+  const active = document.activeElement, key = active?.dataset?.yield && $('plan').contains(active) ? [active.dataset.yield, active.dataset.planet, active.value, active.selectionStart, active.selectionEnd] : null;
+  $('colonyform').hidden = !on.length;
+  $('plan').innerHTML = !on.length ? `<h2>Nothing to plan in ${esc(st.system)}</h2><p>${usable.length ? 'All of its planet types are switched off. Pick some above to plan them.' : 'None of its planets can have a colony.'}</p>`
+    : `<h2>What to make in ${esc(st.system)}</h2><p>These choices sell for the most at Jita ${MODES[st.mode].sellAt} prices, if every planet works alone.${on.length < st.slots ? ` Only ${on.length} planet${on.length > 1 ? 's are' : ' is'} available, so ${st.slots - on.length} of your ${st.slots} would be spare.` : ''} Pick a planet to enter what it really yields.</p>
+<table>${head(PLAN_COLS, {})}<tbody>${chosen.map(p => planetRow(p, '')).join('')}
+${chosen.length ? `<tr class="total"><td>Total</td><td></td><td></td><td data-l="ISK a day">${profit(plan.total * 24)}</td><td></td></tr>` : ''}
+${left.length ? `<tr class="sub"><td colspan="${PLAN_COLS.length}">Left out</td></tr>${left.map(p => planetRow(p, note(p))).join('')}` : ''}</tbody></table>
+<p>This leaves out customs office tax, hauling, and extractors slowing down over time. ${num(st.rate)} P0 an hour is only a starting figure, so change it to match your own planets.</p>`;
+  if (!key) return;
+  const box = $('plan').querySelector(`[data-yield="${key[0]}"][data-planet="${key[1]}"]`);
+  if (box) { box.value = key[2]; box.focus({ preventScroll: true }); box.setSelectionRange(key[3], key[4]); }
+}
+
+function showTab() {
+  for (const t of TABS) { const on = st.tab === t; $(t).hidden = !on; $('tab-' + t).setAttribute('aria-selected', on); $('tab-' + t).tabIndex = on ? 0 : -1; }
+}
 function render() {
-  store.set('pi', st);
+  store.set('pi', st); showTab(); renderColony();
   $('planets').innerHTML = PLANETS.map(p => `<button type="button" value="${p}" aria-pressed="${st.planets.includes(p)}">${p}</button>`).join('') + `<button type="button" value="*">${st.planets.length === PLANETS.length ? 'Clear' : 'All'}</button>`;
   $('status').textContent = error || (market ? `${priceNote(market)} Customs office tax is not included.` : 'Loading prices');
   if (!market) { $('out').innerHTML = error ? `<h2>No prices to work with</h2><p>${error}</p>` : ''; return; }
@@ -77,16 +143,32 @@ async function refresh(force) {
 }
 
 $('mode').innerHTML = options(MODE_NAMES, st.mode); $('tier').innerHTML = options(TIERS, st.tier);
-$('supply').innerHTML = options([['all', 'Any'], ...Object.entries(SUPPLY)], st.supply); $('q').value = st.q; $('system').value = st.system;
+$('supply').innerHTML = options([['all', 'Any'], ...Object.entries(SUPPLY)], st.supply); $('q').value = st.q; const linked = (new URLSearchParams(location.search).get('system') ?? '').trim(); $('system').value = linked || st.system;     // a link beats the last system used
 for (const k of ['mode', 'tier', 'supply']) $(k).addEventListener('change', e => { st[k] = e.target.value; render(); });
+$('slots').innerHTML = options(SLOTS.map(n => [n, n]), st.slots); $('rate').value = st.rate;
+$('slots').addEventListener('change', e => { st.slots = +e.target.value; render(); });
+$('rate').addEventListener('input', e => { const n = amount(e.target.value); if (n > 0) { st.rate = n; render(); } });
+$('rate').addEventListener('change', e => { e.target.value = st.rate; });
+$('plan').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const at = b.dataset.planet; openPlanet = openPlanet === at ? '' : at; renderColony(); $('plan').querySelector(`button[data-planet="${at}"]`)?.focus({ preventScroll: true }); });
+// Saved at once, but redrawn after a pause, so planets don't change places at every digit.
+$('plan').addEventListener('input', e => {
+  const { yield: id, planet } = e.target.dataset, n = amount(e.target.value), own = (yields[st.system] ??= {})[planet] ??= {};
+  if (n == null) delete own[id]; else own[id] = n;
+  store.set('pi.yields', yields); clearTimeout(yieldTimer); yieldTimer = setTimeout(renderColony, 600);
+});
+$('plan').addEventListener('change', e => { e.target.value = yields[st.system]?.[e.target.dataset.planet]?.[e.target.dataset.yield] ?? ''; });
 $('q').addEventListener('input', e => { st.q = e.target.value; render(); });
 $('system').addEventListener('input', () => pickSystem(false)); $('system').addEventListener('change', () => pickSystem(true));
-$('form').addEventListener('submit', e => e.preventDefault());
+for (const f of ['form', 'filters', 'colonyform']) $(f).addEventListener('submit', e => e.preventDefault());
+$('tabs').addEventListener('click', e => { const t = e.target.dataset.tab; if (t) { st.tab = t; render(); } });
+$('tabs').addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; st.tab = TABS.find(t => t !== st.tab); render(); $('tab-' + st.tab).focus(); });
 $('planets').addEventListener('click', e => { const v = e.target.value; if (!v) return; st.planets = v === '*' ? (st.planets.length === PLANETS.length ? [] : [...PLANETS]) : st.planets.includes(v) ? st.planets.filter(p => p !== v) : [...st.planets, v]; render(); $('planets').querySelector(`[value="${v}"]`).focus(); });
 $('out').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.sort) sortBy(st, b.dataset.sort, TEXT); if (b.dataset.open) open = open === +b.dataset.open ? 0 : +b.dataset.open; render(); $('out').querySelector(b.dataset.sort ? `[data-sort="${b.dataset.sort}"]` : `[data-open="${b.dataset.open}"]`)?.focus({ preventScroll: true }); });
 $('refresh').addEventListener('click', () => refresh(true));
+$('recent').addEventListener('click', e => { const n = e.target.dataset.system; if (!n) return; $('system').value = n; pickSystem(true); $('recent').querySelector('button').focus(); });
 
+showTab();
 const [i, meta] = await Promise.all([data('pi'), data('meta')]);
 items = i; footer(meta); render(); refresh();
-try { systems = await data('systems'); pickSystem(false); }
+try { systems = await data('systems'); pickSystem($('system').value === linked); if (st.system) remember(st.system); showRecent(); }
 catch (e) { console.error(e); $('system').disabled = true; showSystem('Could not load the list of systems. Pick your planets by hand, or reload the page.'); }
