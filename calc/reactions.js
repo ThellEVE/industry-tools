@@ -5,21 +5,26 @@ export const SECURITY = { low: 1, null: 1.1, wh: 1.1 };     // how much of the r
 export const materialMult = (rig, security) => 1 - RIGS[rig] * SECURITY[security];
 
 const sum = values => values.reduce((t, v) => t == null || v == null ? null : t + v, 0);     // one missing price makes the total unknown
-const materials = (base, runs, mult) => Math.ceil(base * runs * mult);
+// The game rounds to two decimals, then up, and never uses less than one of an input per run.
+const materials = (base, runs, mult) => Math.max(runs, Math.ceil(Math.round(base * runs * mult * 100) / 100));
 
 // Works out every job needed. With chain, inputs that are themselves reaction products are made, not bought.
-function plan(formula, byProduct, { chain, mult, runs, depth = 0, seen = [] }) {
-  const job = { formula, depth, runs, inputs: formula.inputs.map(([id, q]) => ({ id, base: q * runs, qty: materials(q, runs, mult) })) };
-  const jobs = [job], buy = new Map(), extra = new Map();
-  const add = (m, id, q) => m.set(id, (m.get(id) || 0) + q);
-  for (const { id, qty } of job.inputs) {
-    const f = chain && byProduct.get(id);
-    if (!f || f === formula || seen.includes(f)) { add(buy, id, qty); continue; }
-    const r = Math.ceil(qty / f.output[1]), sub = plan(f, byProduct, { chain, mult, runs: r, depth: depth + 1, seen: [...seen, formula] });
-    jobs.push(...sub.jobs);
-    for (const [i, q] of sub.buy) add(buy, i, q);
-    for (const [i, q] of sub.extra) add(extra, i, q);
-    add(extra, id, f.output[1] * r - qty);
+// An intermediate used in several places is made in one job, so its runs are only rounded up once.
+function plan(root, byProduct, { chain, mult, runs }) {
+  const level = new Map();     // formula -> longest distance from the root, so each is planned after everything that uses it
+  const visit = (f, depth, path) => {
+    if (path.includes(f) || depth <= (level.get(f) ?? -1)) return;
+    level.set(f, depth);
+    if (chain) for (const [id] of f.inputs) if (byProduct.has(id)) visit(byProduct.get(id), depth + 1, [...path, f]);
+  };
+  visit(root, 0, []);
+  const need = new Map(), buy = new Map(), extra = new Map(), jobs = [], add = (m, id, q) => m.set(id, (m.get(id) || 0) + q);
+  for (const [formula, depth] of [...level].sort((a, b) => a[1] - b[1])) {
+    const [made, per] = formula.output, r = formula === root ? runs : Math.ceil(need.get(made) / per);
+    if (formula !== root) add(extra, made, per * r - need.get(made));
+    const inputs = formula.inputs.map(([id, q]) => ({ id, base: q * r, qty: materials(q, r, mult) }));
+    for (const { id, qty } of inputs) add(chain && level.get(byProduct.get(id)) > depth ? need : buy, id, qty);
+    jobs.push({ formula, depth, runs: r, inputs });
   }
   return { jobs, buy, extra };
 }
@@ -27,7 +32,7 @@ function plan(formula, byProduct, { chain, mult, runs, depth = 0, seen = [] }) {
 // formulas: data/reactions.json. prices: {typeId: {sell, buy}}. adjusted: {typeId: adjusted price}
 // opt: { chain, runs, buyAt, sellAt, rig, security, costIndex, facilityTax, salesTax }, the last three in percent
 export function reaction(formula, byProduct, prices, adjusted, opt) {
-  const mult = materialMult(opt.rig, opt.security), runs = opt.runs ?? 1;
+  const mult = materialMult(opt.rig, opt.security), { runs } = opt;
   const { jobs, buy, extra } = plan(formula, byProduct, { chain: opt.chain, mult, runs });
   const priced = (id, qty, side) => { const unit = prices[id]?.[side] ?? null; return { id, qty, unit, total: unit == null ? null : unit * qty }; };
   const inputs = [...buy].map(([id, q]) => priced(id, q, opt.buyAt)), output = priced(formula.output[0], formula.output[1] * runs, opt.sellAt);
