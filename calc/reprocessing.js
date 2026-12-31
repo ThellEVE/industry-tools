@@ -9,17 +9,40 @@ const LP_LIMIT = 5e9, MAX_STEPS = 10000;
 // b: { rig: 0|0.01|0.03, security: 0|0.06|0.12, structure: 0|0.02|0.055, implant, reprocessing, efficiency, ore }, skills as levels
 export const refineRate = b => Math.min(1, (0.5 + b.rig) * (b.rig ? 1 + b.security : 1) * (1 + b.structure) * (1 + 0.03 * b.reprocessing) * (1 + 0.02 * b.efficiency) * (1 + 0.02 * b.ore) * (1 + b.implant));
 
-// Accepts "89.6", "89.6%" or "0.896"
+// Accepts "89.6", "89,6", "89.6%" or "0.896". 0 means it isn't a rate, which includes anything over 100.
 export function parseRate(text) {
-  const v = parseFloat(String(text).replace(/[\s%]/g, ''));
-  return Number.isNaN(v) ? 0 : Math.min(1, Math.max(0, v > 1 ? v / 100 : v));
+  const t = String(text).replace(/[\s%]/g, '').replace(',', '.');
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return 0;
+  const v = +t >= 1 ? +t / 100 : +t;
+  return v > 1 ? 0 : v;
 }
-// One mineral per line, name and amount in either order. Commas and dots before three digits are thousands, otherwise decimals.
+
+const SCALE = { k: 1e3, m: 1e6, b: 1e9 };
+const AMOUNT = /(\d[\d_,.'’]*(?:[ \u00a0\u2009\u202f]\d{3}(?!\d)[\d_,.'’]*)*)(?:[ \u00a0]?([kmb])(?![\p{L}\p{N}]))?/iu;
+// digits: a number with any separators, as matched above. letter: k, m or b, if there was one
+function readAmount(digits, letter) {
+  const t = digits.replace(/[^\d.,]/g, '').replace(/[.,]+$/, ''), seps = t.match(/[.,]/g) || [], last = seps.at(-1), after = t.length - 1 - t.lastIndexOf(last);
+  // The last separator marks decimals if it differs from the others. On its own it does too, unless three digits follow, but "1.234m" is always 1.234 million.
+  const decimal = seps.length > 1 ? seps[0] !== last && seps.indexOf(last) === seps.length - 1 : seps.length === 1 && (after < 3 || (letter && last === '.'));
+  const whole = decimal ? t.slice(0, t.lastIndexOf(last)) : t, v = Number(whole.replace(/\D/g, '') + (decimal ? '.' + t.slice(-after) : ''));
+  return Math.floor(+(v * (SCALE[letter?.toLowerCase()] ?? 1)).toFixed(3));
+}
+// One typed amount, such as "400,000", "400 000" or "1.5m". -> whole units, 0 when empty, or null when it can't be read
+// group: the thousands separator the field itself shows. Deleting a digit from "50,000" leaves "50,00", which means 5,000 and not 50.
+export function parseAmount(text, group = ',') {
+  const t = /\s/.test(group) ? text.replace(/\s/g, '') : text.trim();
+  if (!t) return 0;
+  const m = t.match(AMOUNT);
+  if (m?.[0] !== t) return null;
+  const parts = m[1].split(group);
+  return readAmount(!m[2] && parts.length === 2 && parts[0].length <= 3 ? parts.join('') : m[1], m[2]);
+}
+// One mineral per line, name and amount in either order.
 export function parseNeeds(text) {
   const out = {};
   for (const line of text.split(/\r?\n/)) {
-    const m = MINERALS.find(m => line.toLowerCase().includes(m.toLowerCase())), n = line.match(/\d[\d_,.]*/);
-    if (m && n) out[m] = (out[m] || 0) + parseInt(n[0].replace(/[.,]\d{0,2}$/, '').replace(/\D/g, ''), 10);
+    const m = MINERALS.find(m => line.toLowerCase().includes(m.toLowerCase())), n = line.match(AMOUNT);
+    if (m && n) out[m] = (out[m] || 0) + readAmount(n[1], n[2]);
   }
   return out;
 }
@@ -27,10 +50,18 @@ export function parseNeeds(text) {
 const yields = (ore, batches, rate) => Object.fromEntries(MINERALS.map(m => [m, Math.floor(batches * (ore.perBatch[m] || 0) * rate)]));
 const total = (rows, m) => rows.reduce((s, r) => s + r.yields[m], 0);
 
+// What the minerals in one batch are worth, or null when any of them has no price.
+const batchWorth = (ore, mineralPrice, rate) => Object.entries(ore.perBatch).filter(([, q]) => q).reduce((s, [m, q]) => { const v = mineralPrice(m); return s == null || v == null ? null : s + v * q * rate; }, 0);
 // Whether an ore costs more than limit times the minerals it refines into. False when any price needed to tell is missing.
 export function overpriced(ore, unitPrice, mineralPrice, rate, limit) {
-  const p = unitPrice(ore), values = Object.entries(ore.perBatch).filter(([, q]) => q).map(([m, q]) => { const v = mineralPrice(m); return v == null ? null : v * q * rate; });
-  return p != null && !values.includes(null) && p * BATCH > limit * values.reduce((s, v) => s + v, 0);
+  const p = unitPrice(ore), worth = batchWorth(ore, mineralPrice, rate);
+  return p != null && worth != null && p * BATCH > limit * worth;
+}
+// Whether the best buy order pays so little that nobody would sell to it. Real orders pay over 40% of the mineral value, and most of the rest under 5%.
+export const LOWBALL = 0.4;
+export function lowball(ore, unitPrice, mineralPrice, rate) {
+  const p = unitPrice(ore), worth = batchWorth(ore, mineralPrice, rate);
+  return p != null && worth != null && p * BATCH < LOWBALL * worth;
 }
 
 function blend(ores, cost, weight) {

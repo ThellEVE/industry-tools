@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planOres, overpriced, parseRate, parseNeeds, refineRate, MINERALS } from '../calc/reprocessing.js';
+import { planOres, overpriced, lowball, parseRate, parseAmount, parseNeeds, refineRate, MINERALS } from '../calc/reprocessing.js';
 import { json, read, prices } from './helpers.js';
 
 const self = {}; Function('self', 'window', read('vendor/solver.js'))(self, undefined);
@@ -21,8 +21,19 @@ test('the best possible setup refines 90.63%', () => {
   assert.equal(refineRate({ rig: 0, security: 0.12, structure: 0, implant: 0, reprocessing: 0, efficiency: 0, ore: 0 }), 0.5, 'security only boosts a rig');
 });
 test('reads rates and pasted minerals the way people write them', () => {
-  assert.deepEqual(['89.6', '89.6 %', '0.896', '250', 'x'].map(v => +parseRate(v).toFixed(6)), [0.896, 0.896, 0.896, 1, 0]);
+  assert.deepEqual(['89.6', '89.6 %', '0.896', '89,6', '100', '1', '8'].map(v => +parseRate(v).toFixed(6)), [0.896, 0.896, 0.896, 0.896, 1, 0.01, 0.08]);
+  assert.deepEqual(['250', '860', 'x', '', '-5', '86abc'].map(parseRate), [0, 0, 0, 0, 0, 0], 'not a rate');
   assert.deepEqual(parseNeeds('100,000 Tritanium\nPyerite\t2.500.000\nnocxium x5000\nIsogen 2.5\nZydrine 1,234.00\nTritanium 1\nTotal 5'), { Tritanium: 100001, Pyerite: 2500000, Nocxium: 5000, Isogen: 2, Zydrine: 1234 });
+  assert.deepEqual(parseNeeds("Tritanium 1 000 000\nPyerite\u00a050\u00a0000\nMexallon 5M\nIsogen: 1.5 k\nNocxium 1'000'000\n5 Megacyte\nZydrine 12 m3\n2 Morphite"), { Tritanium: 1e6, Pyerite: 50000, Mexallon: 5e6, Isogen: 1500, Nocxium: 1e6, Megacyte: 5, Zydrine: 12, Morphite: 2 });
+  assert.deepEqual(parseNeeds('Tritanium\t1,000\tMineral\t\t\t10 m3\t4,500.00 ISK\nMegacyte\t250\t100'), { Tritanium: 1000, Megacyte: 250 }, 'copied from the game');
+  assert.deepEqual(parseNeeds('hello world\nPyerite\n'), {});
+});
+test('reads typed amounts, and says when it cannot', () => {
+  const ok = { '': 0, '400000': 400000, '5,000,000': 5e6, '400000.50': 400000, '1,234.56': 1234, '1.5m': 1.5e6, '1.234m': 1234000, '2.3M': 2300000, '2k': 2000, '1,234k': 1234000, '1,5m': 1.5e6, '1b': 1e9, '1 000 000': 1e6, ' 50 ': 50, '1.000.000': 1e6 };
+  for (const [t, n] of Object.entries(ok)) assert.equal(parseAmount(t), n, t);
+  for (const t of ['abc', '1e6', '-50', '5x', '5 5', 'm']) assert.equal(parseAmount(t), null, t);
+  assert.deepEqual(['5,000,00', '50,00', '5,0000', '1400,000'].map(t => parseAmount(t)), [500000, 5000, 50000, 1400000], 'editing a number the field formatted');
+  assert.deepEqual([parseAmount('50.00', '.'), parseAmount('400000,50', '.'), parseAmount('5\u202f000\u202f00', '\u202f')], [5000, 400000, 500000], 'in other languages');
 });
 
 const mine = json('data/ores.json'), sell5 = o => prices[o.typeId]?.sell5 ?? null;
@@ -78,4 +89,8 @@ test('overpriced ore is judged against the minerals it refines into', () => {
   const ore = { perBatch: { Tritanium: 400, Pyerite: 0 } }, at = (p, limit, trit = 5) => overpriced(ore, () => p, m => m === 'Tritanium' ? trit : null, 0.5, limit);     // refines into 1,000 ISK
   assert.deepEqual([at(20, 2), at(20.01, 2), at(20.01, 3), at(1e9, Infinity)], [false, true, false, false]);
   assert.deepEqual([at(null, 2), at(1e9, 2, null)], [false, false], 'unknown prices are not called overpriced');
+});
+test('buy orders nobody would sell to are spotted', () => {
+  const ore = { perBatch: { Tritanium: 400 } }, at = (p, trit = 5) => lowball(ore, () => p, () => trit, 0.5);     // refines into 1,000 ISK
+  assert.deepEqual([at(0.1), at(3.99), at(4), at(12), at(null), at(1, null)], [true, true, false, false, false, false]);
 });

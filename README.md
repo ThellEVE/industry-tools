@@ -12,7 +12,7 @@ Three EVE Online industry calculators that run entirely in your browser. They ar
 
 - Reactions: job time, so there is no ISK per hour. Type in your system's cost index yourself.
 - Planetary industry: customs office tax, and how much your planets yield. The colony plan assumes every planet yields the same until you type in your own figures. It doesn't check that the buildings fit your command center, and it only plans P1 and the P2 that one planet can make alone.
-- Ore reprocessing: costs use the cheapest 5% on sale, so buying most of what a hub has costs more than shown. The page marks those ores. Reprocessing tax is not included.
+- Ore reprocessing: costs use the cheapest 5% on sale, so buying more than that costs more than shown. The page then says "At least" and marks those ores. Plans at "Highest buy" assume your own buy orders fill. Reprocessing tax is not included.
 
 ## What changed from Triff.Tools
 
@@ -39,6 +39,8 @@ The maths is tested against the original code's results. These differences are d
 - II, III and IV-Grade ores can be used. The 0-Grade ores are left out.
 - Plans never use more ore than the hub has on sale. When one grade or ore runs out, the plan moves on to the next best. Choose "Highest buy" to plan with buy orders, which have no such limit.
 - Ore costing more than twice the minerals it refines into is left out, even if that leaves the plan short. "Pay at most" changes the limit.
+- At "Highest buy", ore whose best buy order pays under 40% of its mineral value is left out, as nobody is likely to sell at that price.
+- Amounts can be written as "1 000 000", "500k" or "1.5m". Refine rates over 100% are refused.
 - If nothing you allow makes one mineral, the rest of the plan is still worked out properly.
 - The "avg_price" option is gone. It had no data behind it.
 

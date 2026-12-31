@@ -30,6 +30,11 @@ small{display:block;font-size:13px;color:var(--mut);overflow-wrap:anywhere}.mut{
 ul{margin:0;padding:0;list-style:none}ul.lines li{display:flex;justify-content:space-between;gap:14px;padding:4px 0;border-bottom:1px solid var(--line);font-size:14px}ul.lines li.sum{border:0;font-weight:600}
 ul.tree{font-size:14px}ul.tree ul{margin-left:9px;padding-left:16px;border-left:1px solid var(--line)}ul.tree li{padding:3px 0}ul.tree img{vertical-align:middle;margin-right:7px}
 .panes{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}.pane{background:var(--pane);border-radius:8px;padding:16px}.pane.full{grid-column:1/-1}.families{display:flex;flex-wrap:wrap;gap:0 40px}.pane h2{font-size:16px;margin:0 0 12px}
+.planner{padding-bottom:1px}.pane>summary{cursor:pointer}.pane>summary h2{display:inline;margin:0 6px 0 2px}.pane>summary span{font-size:13px;color:var(--mut)}.pane[open]>summary{margin-bottom:14px}
+.note{margin:8px 0 0;font-size:13px}.note:empty{margin:0}[aria-invalid=true]{border-color:var(--warn)}
+.result{display:contents}.answer{position:sticky;bottom:0;z-index:1;display:flex;gap:14px;align-items:center;justify-content:space-between;margin:14px -20px 0;padding:10px 20px;background:var(--bg);border-top:1px solid var(--line)}.answer h2{margin:0;font-size:18px;outline:0;text-wrap:balance}.answer button{flex:none}
+html:has(.planner){scroll-padding-block:80px}
+@media(min-width:1200px){.planner{display:grid;grid-template-columns:380px minmax(0,1fr);gap:32px}.planner>.panes{align-self:start}.result{display:block}.answer{top:0;bottom:auto;margin:0;padding:0 0 10px;border:0}.answer h2{font-size:24px}.result .bar{margin-top:0}}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}.grid input,.grid select{width:100%}
 .check{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink)}fieldset{border:0;margin:0 0 12px;padding:0}legend{padding:0;margin-bottom:6px;font-size:13px;color:var(--mut)}.checks{display:flex;flex-wrap:wrap;gap:6px 16px}
 footer{padding-block:28px 40px;font-size:13px;color:var(--mut)}footer p{margin:5px 0;max-width:95ch}

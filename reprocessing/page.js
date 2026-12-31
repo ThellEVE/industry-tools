@@ -1,7 +1,7 @@
 import { $, esc, num, isk, icon, options, list, copy, data, footer, priceNote, priceError } from '../lib/ui.js';
 import { store, settings } from '../lib/store.js';
 import { loadPrices, HUBS } from '../lib/prices.js';
-import { planOres, overpriced, refineRate, parseRate, parseNeeds, MINERALS, MINERAL_IDS, MINERAL_M3, BATCH } from '../calc/reprocessing.js';
+import { planOres, overpriced, lowball, LOWBALL, refineRate, parseRate, parseAmount, parseNeeds, MINERALS, MINERAL_IDS, MINERAL_M3, BATCH } from '../calc/reprocessing.js';
 
 const FAMILIES = [
   ['Simple', ['Veldspar', 'Scordite', 'Pyroxeres', 'Plagioclase', 'Mordunium']],
@@ -28,22 +28,31 @@ const defaults = { rate: '86.0284', build: false, goal: 'cost', hub: HUBS[0].id,
 const firsts = l => l.map(x => x[0]);
 const st = settings('reprocessing', defaults, { goal: firsts(GOALS), hub: HUBS.map(h => h.id), field: firsts(FIELDS), limit: firsts(LIMITS), weight: v => v >= 0 && v <= 1, grades: v => v.every(g => firsts(GRADES).includes(g)),
   ...Object.fromEntries(Object.entries(BUILDER).map(([k, [, l]]) => [k, firsts(l)])), ...Object.fromEntries(MINERALS.map(m => [m, v => Number.isSafeInteger(v) && v >= 0])) });
-let ores = [], market = null, error = '', rows = [];
+let ores = [], market = null, error = '', rows = [], undo = null;     // undo: the amounts before the last pasted list
 
 const priceOf = id => market?.prices[id]?.[st.field] ?? null;
 const total = (l, f) => l.reduce((s, x) => { const v = f(x); return s == null || v == null ? null : s + v; }, 0);
-const m3 = n => `${num(n, n < 100 ? 2 : 0)} m³`;
+const m3 = n => `${num(n, n < 100 ? 2 : 0)}\u00a0m³`;
 
+const GROUP = (11111).toLocaleString().replace(/\d/g, '')[0] ?? ',', DEPTH = 0.05;     // the "cheapest 5%" price is an average over this much of what is on sale
+const allGrades = () => st.grades.length === GRADES.length;
+const gradeText = () => { const l = GRADES.filter(([g]) => st.grades.includes(g)).map(x => x[1]); return allGrades() ? 'all grades' : l.length === 1 ? `${l[0]}${l[0] === 'Base' ? ' grade' : ''} only` : l.length ? list(l) : 'no grades'; };
+
+// -> { title, body, copy }. title is the answer in one line, and copy says whether there is a list to copy.
 function results() {
+  const say = (title, body = '') => ({ title, body });
   const need = Object.fromEntries(MINERALS.map(m => [m, st[m]])), rate = st.build ? refineRate(st) : parseRate(st.rate);
-  if (!MINERALS.some(m => need[m])) return '<h2>How much of each mineral do you need?</h2><p>Enter amounts above, or paste a list.</p>';
-  if (!rate) return '<h2>Enter a refine rate</h2><p>For example 86 for 86%.</p>';
+  if (!MINERALS.some(m => need[m])) return say('How much of each mineral do you need?', '<p>Enter the amounts, or paste a list.</p>');
+  if (!rate) return say('Enter a refine rate', '<p>For example 86 for 86%.</p>');
   const use = ores.filter(o => !st.off.includes(o.base) && st.grades.includes(o.grade));
-  if (!use.length) return '<h2>Pick at least one ore and one grade</h2>';
-  if (!market && ['cost', 'blend'].includes(st.goal)) return error ? `<h2>No prices to work with</h2><p>${error} “Least to haul” works without prices.</p>` : '<h2>Loading prices</h2>';
-  const stock = o => st.field === 'buy' ? Infinity : market?.prices[o.typeId]?.stock ?? Infinity;     // buying from sell orders is limited to what is on sale
-  const dear = st.limit ? use.filter(o => overpriced(o, x => priceOf(x.typeId), m => priceOf(MINERAL_IDS[m]), rate, st.limit)) : [];
-  const plan = planOres(use.filter(o => !dear.includes(o)), need, o => priceOf(o.typeId), { rate, strategy: st.goal, weight: st.weight, stock }, window.solver);
+  if (!use.length) return say('Pick at least one ore and one grade');
+  if (!market && ['cost', 'blend'].includes(st.goal)) return error ? say('No prices to work with', `<p>${error} “Least to haul” works without prices.</p>`) : say('Loading prices');
+  const buying = st.field === 'buy', stock = o => buying ? Infinity : market?.prices[o.typeId]?.stock ?? Infinity;     // buying from sell orders is limited to what is on sale
+  const orePrice = o => priceOf(o.typeId), mineralPrice = m => priceOf(MINERAL_IDS[m]);
+  const isDear = o => st.limit > 0 && overpriced(o, orePrice, mineralPrice, rate, st.limit), isLow = o => buying && lowball(o, orePrice, mineralPrice, rate);
+  const dear = use.filter(isDear), low = use.filter(isLow);
+  const planFrom = from => planOres(from.filter(o => !isDear(o) && !isLow(o)), need, orePrice, { rate, strategy: st.goal, weight: st.weight, stock }, window.solver);
+  const plan = planFrom(use);
   rows = plan.rows;
   const cost = r => { const p = priceOf(r.ore.typeId); return p == null ? null : p * r.batches * BATCH; }, volume = r => r.batches * BATCH * r.ore.m3;
   const worth = r => total(MINERALS.filter(m => r.yields[m]), m => { const p = priceOf(MINERAL_IDS[m]); return p == null ? null : p * r.yields[m]; });
@@ -51,16 +60,26 @@ function results() {
   const [soldOut, noOre] = [true, false].map(k => short.filter(([m]) => use.some(o => o.perBatch[m]) === k)), tooDear = soldOut.some(([m]) => dear.some(o => o.perBatch[m])) ? ' within your price limit' : '', amounts = l => esc(list(l.map(([m, n]) => `${num(n)} ${m}`)));
   const allCost = total(rows, cost), allM3 = total(rows, volume), allWorth = total(rows, worth), left = plan.unpriced.map(o => o.name);
   const spare = total(MINERALS.filter(m => made(m) > need[m]), m => { const p = priceOf(MINERAL_IDS[m]); return p == null ? null : p * (made(m) - need[m]); });
-  return `<h2>${!rows.length ? short.length === noOre.length ? 'Nothing you allow can make these' : `${hub} has none of the ore you need on sale${tooDear}` : `${allCost == null ? '' : `${isk(allCost)} ISK of ore, `}${m3(allM3)} to haul`}</h2>
-${soldOut.length ? `<p class="warn">Still short of ${amounts(soldOut)}. ${hub} doesn’t have enough of the ores you allow on sale${tooDear}.</p>` : ''}
+  // Buying past the depth a price covers costs more than the price says. The lowest sell order could be for a single unit.
+  const part = r => buying || !market ? 0 : r.batches * BATCH / stock(r.ore), deep = rows.filter(r => part(r) > DEPTH), under = allCost != null && !buying && (st.field === 'sell' || deep.length > 0);
+  // Only offer the other grades when they leave less missing.
+  const more = short.length && !allGrades() ? planFrom(ores.filter(o => !st.off.includes(o.base))).short : null;
+  const helps = more && MINERALS.every(m => (more[m] || 0) <= (plan.short[m] || 0)) && short.some(([m, n]) => (more[m] || 0) < n);
+  const title = !rows.length ? short.length === noOre.length ? 'Nothing you allow can make these' : buying ? `${hub} has no usable buy orders for the ore you need${tooDear}` : `${hub} has none of the ore you need on sale${tooDear}`
+    : `${allCost == null ? '' : `${under ? 'At least ' : ''}${isk(allCost)} ISK of ore, `}${m3(allM3)} to haul${short.length ? `, short of ${short.length === 1 ? short[0][0] : `${short.length} minerals`}` : ''}`;
+  return { title, copy: rows.length > 0, body: `${soldOut.length ? `<p class="warn">Still short of ${amounts(soldOut)}. ${buying ? `The ores you allow have no usable buy orders at ${hub}` : `${hub} doesn’t have enough of the ores you allow on sale`}${tooDear}.</p>` : ''}
 ${noOre.length ? `<p class="warn">Still short of ${amounts(noOre)}. None of the ores you allow make ${noOre.length > 1 ? 'them' : 'it'}.</p>` : ''}
-${rows.length ? `<p>At a ${(rate * 100).toFixed(2)}% refine rate. The minerals are worth ${isk(allWorth)} at ${hub}, of which ${isk(spare)} is more than you asked for. <button type="button" class="sm" id="copy">Copy shopping list</button></p>
+${helps ? `<p>Allowing every grade would ${Object.keys(more).length ? `cut the shortage to ${amounts(short.filter(([m, n]) => (more[m] || 0) < n).map(([m]) => [m, more[m] || 0]))}` : 'cover all of it'}. <button type="button" class="sm" id="moreGrades">Allow other grades</button></p>` : ''}
+${rows.length && buying && allCost != null ? `<p>This assumes sellers fill your own buy orders at today’s highest buy price.</p>` : ''}
+${under ? `<p>Expect to pay more than this. ${st.field === 'sell' ? 'It uses the single lowest sell order for each ore, which may only cover part of what you need.' : `The price covers the cheapest 5% on sale, and you need more than that of ${deep.length === 1 ? esc(deep[0].ore.name) : `${deep.length} ores`}.`}</p>` : ''}
+${rows.length ? `<p>Uses ${gradeText()}, at a refine rate of ${(rate * 100).toFixed(2)}%. The minerals are worth ${isk(allWorth)} at ${hub}, of which ${isk(spare)} is more than you asked for.</p>
 <table><thead><tr><th>Compressed ore</th><th>Units</th><th>Volume</th><th>Cost</th><th>Refines into</th><th>Mineral value</th></tr></thead><tbody>${rows.map(r => `<tr><td><div class="item">${icon(r.ore.typeId)}<b>${esc(r.ore.name)}</b></div></td>
-<td data-l="Units">${num(r.batches * BATCH)}${stock(r.ore) < r.batches * BATCH * 2 ? `<small class="warn">${num(stock(r.ore))} on sale, so expect to pay more</small>` : ''}</td><td data-l="Volume">${m3(volume(r))}</td><td data-l="Cost">${isk(cost(r))}</td><td data-l="Refines into">${MINERALS.filter(m => r.yields[m]).map(m => `${num(r.yields[m])} ${m}`).join(', ')}</td><td data-l="Mineral value">${isk(worth(r))}</td></tr>`).join('')}</tbody></table>
+<td data-l="Units">${num(r.batches * BATCH)}${part(r) > DEPTH ? `<small${part(r) > 0.5 ? ' class="warn"' : ''}>${Math.round(part(r) * 100)}% of what’s on sale</small>` : ''}</td><td data-l="Volume">${m3(volume(r))}</td><td data-l="Cost">${isk(cost(r))}</td><td data-l="Refines into">${MINERALS.filter(m => r.yields[m]).map(m => `${num(r.yields[m])} ${m}`).join(', ')}</td><td data-l="Mineral value">${isk(worth(r))}</td></tr>`).join('')}</tbody></table>
 <h3>What you end up with</h3><table><thead><tr><th>Mineral</th><th>Needed</th><th>Made</th><th>Spare</th><th>Volume</th></tr></thead><tbody>${MINERALS.filter(m => need[m] || made(m)).map(m => `<tr><td><div class="item">${icon(MINERAL_IDS[m])}<b>${m}</b></div></td>
 <td data-l="Needed">${num(need[m])}</td><td data-l="Made">${num(made(m))}</td><td data-l="Spare">${made(m) < need[m] ? `<span class="warn">${num(need[m] - made(m))} short</span>` : num(made(m) - need[m])}</td><td data-l="Volume">${m3(made(m) * MINERAL_M3)}</td></tr>`).join('')}</tbody></table>` : ''}
 ${dear.length ? `<details><summary>${dear.length} ore${dear.length > 1 ? 's cost' : ' costs'} more than ${st.limit}x ${dear.length > 1 ? 'their' : 'its'} mineral value at ${hub}, so the plan leaves ${dear.length > 1 ? 'them' : 'it'} out</summary><p>${esc(list(dear.map(o => o.name)))}.</p></details>` : ''}
-${left.length ? `<details><summary>${left.length} ore${left.length > 1 ? 's have' : ' has'} no ${st.field === 'buy' ? 'buy' : 'sell'} orders at ${hub}, so the plan leaves ${left.length > 1 ? 'them' : 'it'} out</summary><p>${esc(list(left))}.</p></details>` : ''}`;
+${low.length ? `<details><summary>${low.length} ore${low.length > 1 ? 's have' : ' has'} only very low buy orders at ${hub}, so the plan leaves ${low.length > 1 ? 'them' : 'it'} out</summary><p>They pay under ${LOWBALL * 100}% of the mineral value, so nobody is likely to sell at that price: ${esc(list(low.map(o => o.name)))}.</p></details>` : ''}
+${left.length ? `<details><summary>${left.length} ore${left.length > 1 ? 's have' : ' has'} no ${st.field === 'buy' ? 'buy' : 'sell'} orders at ${hub}, so the plan leaves ${left.length > 1 ? 'them' : 'it'} out</summary><p>${esc(list(left))}.</p></details>` : ''}` };
 }
 function oreList() {
   const known = FAMILIES.flatMap(f => f[1]), bases = [...new Set(ores.map(o => o.base))], fams = [...FAMILIES, ['Other', bases.filter(b => !known.includes(b))]];
@@ -73,7 +92,14 @@ function render() {
   $('security').disabled = !st.rig; $('weightBox').hidden = st.goal !== 'blend';
   $('weightText').textContent = `${Math.round(st.weight * 100)}% cost, ${Math.round((1 - st.weight) * 100)}% volume`;
   $('status').textContent = error || (market ? priceNote(market) : 'Loading prices');
-  $('out').innerHTML = results();
+  const typed = parseRate(st.rate), bases = new Set(ores.map(o => o.base)), on = [...bases].filter(b => !st.off.includes(b)).length;
+  const bad = !st.build && !typed;
+  $('rate').setAttribute('aria-invalid', bad); $('rateNote').classList.toggle('warn', bad);
+  $('rateNote').textContent = bad ? 'Enter a rate up to 100, such as 86.' : !st.build && parseFloat(st.rate.replace(',', '.')) < 1 ? `Read as ${num(typed * 100, 4)}%.` : '';
+  $('oreNote').textContent = bases.size ? `${on === bases.size ? `All ${on}` : `${on} of ${bases.size}`} ores, ${gradeText()}` : '';
+  if (bases.size && (!on || !st.grades.length)) $('oreBox').open = true;     // the plan is asking for these, so don't leave them folded away
+  const { title, body, copy: canCopy = false } = results();
+  $('headline').innerHTML = title; $('copy').hidden = !canCopy; $('out').innerHTML = body;
 }
 let asked = 0;
 async function refresh(force) {
@@ -85,13 +111,18 @@ async function refresh(force) {
   $('refresh').disabled = false; render();
 }
 
-$('need').innerHTML = MINERALS.map(m => `<label>${m}<input id="${m}" inputmode="numeric" placeholder="0"></label>`).join('');
+$('need').innerHTML = MINERALS.map(m => `<div><label>${m}<input id="${m}" placeholder="0" autocomplete="off" aria-describedby="${m}Note"></label><small class="note warn" id="${m}Note" role="status"></small></div>`).join('');
 $('builder').innerHTML = Object.entries(BUILDER).map(([k, [l, o]]) => `<label>${l}<select id="${k}">${options(o, st[k])}</select></label>`).join('');
 $('goal').innerHTML = options(GOALS, st.goal); $('hub').innerHTML = options(HUBS.map(h => [h.id, h.name]), st.hub); $('field').innerHTML = options(FIELDS, st.field); $('limit').innerHTML = options(LIMITS, st.limit);
 $('build').checked = st.build; $('weight').value = st.weight;
-const showNeed = () => { for (const m of MINERALS) $(m).value = st[m] ? num(st[m]) : ''; };
+const flag = (m, bad) => { $(m).setAttribute('aria-invalid', bad); $(m + 'Note').textContent = bad ? 'Can’t read this, so it isn’t counted. Try 400,000 or 1.5m.' : ''; };
+const showNeed = () => { for (const m of MINERALS) { $(m).value = st[m] ? num(st[m]) : ''; flag(m, false); } };
+const amountsNow = () => Object.fromEntries(MINERALS.map(m => [m, st[m]]));
 showNeed();
-for (const m of MINERALS) { $(m).addEventListener('input', e => { st[m] = Math.min(1e12, +e.target.value.replace(/\D/g, '')); render(); }); $(m).addEventListener('change', showNeed); }
+for (const m of MINERALS) {
+  $(m).addEventListener('input', e => { const n = parseAmount(e.target.value, GROUP); st[m] = Math.min(1e12, n ?? 0); flag(m, n == null); $('pasteNote').textContent = ''; render(); });
+  $(m).addEventListener('change', e => { if (parseAmount(e.target.value, GROUP) != null) e.target.value = st[m] ? num(st[m]) : ''; });     // text it can't read stays put, to be corrected
+}
 for (const k of Object.keys(BUILDER)) $(k).addEventListener('change', e => { st[k] = +e.target.value; render(); });
 for (const k of ['goal', 'field']) $(k).addEventListener('change', e => { st[k] = e.target.value; render(); });
 $('hub').addEventListener('change', e => { st.hub = +e.target.value; refresh(); });
@@ -102,8 +133,18 @@ $('build').addEventListener('change', e => { st.build = e.target.checked; render
 $('grades').addEventListener('click', e => { const v = e.target.value; if (!v) return; st.grades = st.grades.includes(v) ? st.grades.filter(g => g !== v) : [...st.grades, v]; render(); $('grades').querySelector(`[value="${v}"]`).focus(); });
 $('ores').addEventListener('change', e => { const v = e.target.value; st.off = e.target.checked ? st.off.filter(x => x !== v) : [...st.off, v]; render(); });
 document.querySelectorAll('[data-ores]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.ores; st.off = k === 'all' ? [] : k === 'none' ? [...new Set(ores.map(o => o.base))] : [...new Set([...st.off, ...RARELY_SOLD])]; oreList(); render(); }));
-$('usePaste').addEventListener('click', () => { const p = parseNeeds($('paste').value); for (const m of MINERALS) st[m] = p[m] || 0; showNeed(); $('pasteBox').open = false; render(); });
-$('out').addEventListener('click', e => { if (e.target.id === 'copy') copy(e.target, rows.map(r => `Compressed ${r.ore.name}\t${r.batches * BATCH}`).join('\n')); });
+$('usePaste').addEventListener('click', () => {
+  const p = parseNeeds($('paste').value), found = MINERALS.filter(m => p[m]), before = amountsNow(), cleared = MINERALS.filter(m => before[m] && !p[m]).length;
+  $('pasteNote').classList.toggle('warn', !found.length);
+  if (!found.length) { $('pasteNote').textContent = 'No mineral amounts found in that list, so nothing has changed.'; return; }
+  undo = before;
+  for (const m of MINERALS) st[m] = Math.min(1e12, p[m] || 0);
+  showNeed(); $('pasteBox').open = false; $('pasteBox').querySelector('summary').focus();
+  $('pasteNote').innerHTML = `Filled ${found.length} mineral${found.length > 1 ? 's' : ''}${cleared ? ` and cleared ${cleared} not in the list` : ''}. <button type="button" class="sm" id="undoPaste">Undo</button>`; render();
+});
+$('pasteNote').addEventListener('click', e => { if (e.target.id !== 'undoPaste') return; Object.assign(st, undo); showNeed(); $('pasteNote').textContent = 'Your earlier amounts are back.'; $('pasteBox').querySelector('summary').focus(); render(); });
+$('copy').addEventListener('click', e => copy(e.target, rows.map(r => `Compressed ${r.ore.name}\t${r.batches * BATCH}`).join('\n')));
+$('out').addEventListener('click', e => { if (e.target.id === 'moreGrades') { st.grades = firsts(GRADES); render(); $('headline').focus({ preventScroll: true }); } });
 $('refresh').addEventListener('click', () => refresh(true));
 
 const [o, meta] = await Promise.all([data('ores'), data('meta')]);
