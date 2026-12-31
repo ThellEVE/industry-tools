@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reaction profit</title><link rel="stylesheet" href="../lib/style.css"></head><body>
+<header><nav aria-label="Tools"><a href="./" aria-current="page">Reactions</a><a href="../pi/">Planetary industry</a><a href="../reprocessing/">Ore reprocessing</a></nav>
+<h1>Reaction profit</h1>
+<form id="form" autocomplete="off">
+<label>Reactions<select id="family"></select></label>
+<label>Runs<input id="runs" class="n" type="number" min="1" max="100000" step="1"></label>
+<label>Buy inputs at<select id="buyAt"></select></label>
+<label>Sell output at<select id="sellAt"></select></label>
+<label>Material rig<select id="rig"></select></label>
+<label>Space<select id="security"></select></label>
+<label title="The reaction cost index of your system, shown in the in-game industry window">System cost index %<input id="costIndex" class="n" type="number" min="0" step="any"></label>
+<label>Facility tax %<input id="facilityTax" class="n" type="number" min="0" step="any"></label>
+<label title="Sales tax plus broker's fee, if you pay one">Sales tax %<input id="salesTax" class="n" type="number" min="0" max="100" step="any"></label></form>
+<div class="bar"><span id="status">Loading prices</span><button type="button" id="refresh">Refresh prices</button></div></header>
+<main id="out"></main><footer id="foot"></footer>
+<script type="module" src="page.js"></script></body></html>
