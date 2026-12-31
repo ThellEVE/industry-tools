@@ -1,7 +1,8 @@
 import { $, esc, num, isk, icon, options, list, copy, data, footer, priceNote, priceError } from '../lib/ui.js';
 import { store, settings } from '../lib/store.js';
 import { loadPrices, HUBS } from '../lib/prices.js';
-import { planOres, overpriced, lowball, LOWBALL, refineRate, parseRate, parseAmount, parseNeeds, MINERALS, MINERAL_IDS, MINERAL_M3, BATCH } from '../calc/reprocessing.js';
+import { parseAmount } from '../lib/numbers.js';
+import { planOres, overpriced, lowball, LOWBALL, refineRate, parseRate, parseNeeds, MINERALS, MINERAL_IDS, MINERAL_M3, BATCH } from '../calc/reprocessing.js';
 
 const FAMILIES = [
   ['Simple', ['Veldspar', 'Scordite', 'Pyroxeres', 'Plagioclase', 'Mordunium']],

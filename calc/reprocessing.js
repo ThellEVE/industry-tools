@@ -1,5 +1,7 @@
 // Compressed ore buying plans. Ported from Triff.Tools, backend/routes/orePlanner.js and
 // frontend/src/pages/CompressedOrePlanner.tsx (GPL-3.0-or-later).
+import { AMOUNT, parsePercent, readNumber } from '../lib/numbers.js';
+
 export const MINERALS = ['Tritanium', 'Pyerite', 'Mexallon', 'Isogen', 'Nocxium', 'Zydrine', 'Megacyte', 'Morphite'];
 export const MINERAL_IDS = { Tritanium: 34, Pyerite: 35, Mexallon: 36, Isogen: 37, Nocxium: 38, Zydrine: 39, Megacyte: 40, Morphite: 11399 };
 export const BATCH = 100;     // units of compressed ore per reprocessing batch
@@ -11,38 +13,16 @@ export const refineRate = b => Math.min(1, (0.5 + b.rig) * (b.rig ? 1 + b.securi
 
 // Accepts "89.6", "89,6", "89.6%" or "0.896". 0 means it isn't a rate, which includes anything over 100.
 export function parseRate(text) {
-  const t = String(text).replace(/[\s%]/g, '').replace(',', '.');
-  if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return 0;
-  const v = +t >= 1 ? +t / 100 : +t;
+  const n = parsePercent(String(text)) ?? 0, v = n >= 1 ? n / 100 : n;
   return v > 1 ? 0 : v;
 }
 
-const SCALE = { k: 1e3, m: 1e6, b: 1e9 };
-const AMOUNT = /(\d[\d_,.'’]*(?:[ \u00a0\u2009\u202f]\d{3}(?!\d)[\d_,.'’]*)*)(?:[ \u00a0]?([kmb])(?![\p{L}\p{N}]))?/iu;
-// digits: a number with any separators, as matched above. letter: k, m or b, if there was one
-function readAmount(digits, letter) {
-  const t = digits.replace(/[^\d.,]/g, '').replace(/[.,]+$/, ''), seps = t.match(/[.,]/g) || [], last = seps.at(-1), after = t.length - 1 - t.lastIndexOf(last);
-  // The last separator marks decimals if it differs from the others. On its own it does too, unless three digits follow, but "1.234m" is always 1.234 million.
-  const decimal = seps.length > 1 ? seps[0] !== last && seps.indexOf(last) === seps.length - 1 : seps.length === 1 && (after < 3 || (letter && last === '.'));
-  const whole = decimal ? t.slice(0, t.lastIndexOf(last)) : t, v = Number(whole.replace(/\D/g, '') + (decimal ? '.' + t.slice(-after) : ''));
-  return Math.floor(+(v * (SCALE[letter?.toLowerCase()] ?? 1)).toFixed(3));
-}
-// One typed amount, such as "400,000", "400 000" or "1.5m". -> whole units, 0 when empty, or null when it can't be read
-// group: the thousands separator the field itself shows. Deleting a digit from "50,000" leaves "50,00", which means 5,000 and not 50.
-export function parseAmount(text, group = ',') {
-  const t = /\s/.test(group) ? text.replace(/\s/g, '') : text.trim();
-  if (!t) return 0;
-  const m = t.match(AMOUNT);
-  if (m?.[0] !== t) return null;
-  const parts = m[1].split(group);
-  return readAmount(!m[2] && parts.length === 2 && parts[0].length <= 3 ? parts.join('') : m[1], m[2]);
-}
 // One mineral per line, name and amount in either order.
 export function parseNeeds(text) {
   const out = {};
   for (const line of text.split(/\r?\n/)) {
     const m = MINERALS.find(m => line.toLowerCase().includes(m.toLowerCase())), n = line.match(AMOUNT);
-    if (m && n) out[m] = (out[m] || 0) + readAmount(n[1], n[2]);
+    if (m && n) out[m] = (out[m] || 0) + Math.floor(readNumber(n[1], n[2]));
   }
   return out;
 }

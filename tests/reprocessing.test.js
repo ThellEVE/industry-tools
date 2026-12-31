@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planOres, overpriced, lowball, parseRate, parseAmount, parseNeeds, refineRate, MINERALS } from '../calc/reprocessing.js';
+import { planOres, overpriced, lowball, parseRate, parseNeeds, refineRate, MINERALS } from '../calc/reprocessing.js';
+import { parseAmount } from '../lib/numbers.js';
 import { json, read, prices } from './helpers.js';
 
 const self = {}; Function('self', 'window', read('vendor/solver.js'))(self, undefined);

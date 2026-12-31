@@ -2,20 +2,22 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Planetary industry profit</title><link rel="stylesheet" href="../lib/style.css"></head><body>
 <header><nav aria-label="Tools"><a href="../reactions/">Reactions</a><a href="./" aria-current="page">Planetary industry</a><a href="../reprocessing/">Ore reprocessing</a></nav>
-<h1>Planetary industry profit</h1>
-<form id="form" autocomplete="off">
-<label>System<input id="system" list="systems" placeholder="Such as Jita" spellcheck="false" aria-describedby="systeminfo"><datalist id="systems"></datalist></label>
-<div class="f">Planets you have<div class="chips" id="planets" role="group" aria-label="Planets you have"></div></div>
-<label>Prices<select id="mode"></select></label></form>
-<p id="systeminfo" role="status">Name a system to pick its planets for you.</p>
-<div class="bar"><span id="status">Loading prices</span><button type="button" id="refresh">Refresh prices</button><span id="recent"></span></div></header>
-<main><div class="tabs" id="tabs" role="tablist" aria-label="Views"><button type="button" role="tab" id="tab-products" data-tab="products" aria-controls="products">Products</button><button type="button" role="tab" id="tab-colony" data-tab="colony" aria-controls="colony">Colony plan</button></div>
-<section id="products" role="tabpanel" aria-labelledby="tab-products"><form id="filters" autocomplete="off"><label>Tier<select id="tier"></select></label>
-<label>Supply<select id="supply"></select></label>
-<label>Search<input id="q" type="search" class="wide" placeholder="Product or ingredient" spellcheck="false"></label></form>
-<div id="out"></div></section>
-<section id="colony" role="tabpanel" aria-labelledby="tab-colony" hidden>
-<form id="colonyform" autocomplete="off"><label>Planets you can run<select id="slots"></select></label>
-<label>P0 per hour from each planet<input id="rate" inputmode="numeric" class="n"></label></form>
-<div id="plan"></div></section></main><footer id="foot"></footer>
+<h1>Planetary industry profit</h1></header>
+<main class="planner tables"><div class="tabs" id="tabs" role="tablist" aria-label="Views"><button type="button" role="tab" id="tab-products" data-tab="products" aria-controls="products">Products</button><button type="button" role="tab" id="tab-colony" data-tab="colony" aria-controls="colony">Colony plan</button></div>
+<div class="panes" id="form">
+<section class="pane"><h2>Your planets</h2><div class="grid"><label class="full">System<input id="system" list="systems" placeholder="Such as Jita" autocomplete="off" spellcheck="false" aria-describedby="systeminfo"><datalist id="systems"></datalist></label></div>
+<p id="recent"></p>
+<p id="systeminfo" class="note" role="status">Name a system to pick its planets for you.</p>
+<div class="chips" id="planets" role="group" aria-label="Planets you have"></div></section>
+<section class="pane"><h2>Plan for</h2><div class="grid"><label class="full">Prices<select id="mode"></select></label>
+<label data-for="products">Tier<select id="tier"></select></label>
+<label data-for="products">Supply<select id="supply"></select></label>
+<label data-for="products" class="full">Search<input id="q" type="search" placeholder="Product or ingredient" autocomplete="off" spellcheck="false"></label>
+<label data-for="colony" class="full">Planets you can run<select id="slots"></select></label>
+<div data-for="colony" class="full"><label>P0 per hour from each planet<input id="rate" autocomplete="off" aria-describedby="rateNote"></label><small id="rateNote" class="note warn" role="status"></small></div></div></section>
+</div>
+<div class="result"><div class="answer"><h2 id="headline"></h2></div>
+<div class="bar"><span id="status">Loading prices</span><button type="button" id="refresh">Refresh prices</button><label class="sort" data-for="products">Sort by<select id="sort"></select></label></div>
+<section id="products" role="tabpanel" aria-labelledby="tab-products"><div id="out"></div></section>
+<section id="colony" role="tabpanel" aria-labelledby="tab-colony" hidden><div id="plan"></div></section></div></main><footer id="foot"></footer>
 <script type="module" src="page.js"></script></body></html>
