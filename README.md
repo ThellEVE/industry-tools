@@ -33,6 +33,7 @@ The maths is tested against the original code's results. These differences are d
 - Yields and volumes come from current game data. Eight of the 28 ores were out of date. For example, Crokite was missing its Nocxium.
 - II, III and IV-Grade ores can be used. The 0-Grade ores are left out.
 - Plans never use more ore than the hub has on sale. When one grade or ore runs out, the plan moves on to the next best. Choose "Highest buy" to plan with buy orders, which have no such limit.
+- Ore costing more than twice the minerals it refines into is left out, even if that leaves the plan short. "Pay at most" changes the limit.
 - If nothing you allow makes one mineral, the rest of the plan is still worked out properly.
 - The "avg_price" option is gone. It had no data behind it.
 

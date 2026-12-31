@@ -27,6 +27,12 @@ export function parseNeeds(text) {
 const yields = (ore, batches, rate) => Object.fromEntries(MINERALS.map(m => [m, Math.floor(batches * (ore.perBatch[m] || 0) * rate)]));
 const total = (rows, m) => rows.reduce((s, r) => s + r.yields[m], 0);
 
+// Whether an ore costs more than limit times the minerals it refines into. False when any price needed to tell is missing.
+export function overpriced(ore, unitPrice, mineralPrice, rate, limit) {
+  const p = unitPrice(ore), values = Object.entries(ore.perBatch).filter(([, q]) => q).map(([m, q]) => { const v = mineralPrice(m); return v == null ? null : v * q * rate; });
+  return p != null && !values.includes(null) && p * BATCH > limit * values.reduce((s, v) => s + v, 0);
+}
+
 function blend(ores, cost, weight) {
   const scale = f => { const v = ores.map(f), lo = Math.min(...v), span = Math.max(...v) - lo || 1; return o => (f(o) - lo) / span; };
   const c = scale(cost), v = scale(o => BATCH * o.m3);

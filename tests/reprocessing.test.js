@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planOres, parseRate, parseNeeds, refineRate, MINERALS } from '../calc/reprocessing.js';
+import { planOres, overpriced, parseRate, parseNeeds, refineRate, MINERALS } from '../calc/reprocessing.js';
 import { json, read, prices } from './helpers.js';
 
 const self = {}; Function('self', 'window', read('vendor/solver.js'))(self, undefined);
@@ -73,4 +73,9 @@ test('plans never use more than is on sale, and still get all they can', () => {
     for (const r of x.rows) assert.ok(r.batches * 100 <= each, at);
     for (const m in x.short) { const spare = mine.filter(o => o.perBatch[m] && !x.unpriced.includes(o) && units(x, o.name) + 100 <= each); assert.deepEqual(spare.map(o => o.name), [], `${at}: short of ${m} with ore still on sale`); }
   }
+});
+test('overpriced ore is judged against the minerals it refines into', () => {
+  const ore = { perBatch: { Tritanium: 400, Pyerite: 0 } }, at = (p, limit, trit = 5) => overpriced(ore, () => p, m => m === 'Tritanium' ? trit : null, 0.5, limit);     // refines into 1,000 ISK
+  assert.deepEqual([at(20, 2), at(20.01, 2), at(20.01, 3), at(1e9, Infinity)], [false, true, false, false]);
+  assert.deepEqual([at(null, 2), at(1e9, 2, null)], [false, false], 'unknown prices are not called overpriced');
 });

@@ -8,7 +8,7 @@
 <details id="pasteBox"><summary>Paste a list</summary><label>One mineral per line, such as “Tritanium 100,000”<textarea id="paste" rows="4" spellcheck="false"></textarea></label><p><button type="button" class="sm" id="usePaste">Use this list</button></p></details></section>
 <section class="pane"><h2>Refine rate</h2><fieldset class="checks"><label class="check"><input type="checkbox" id="build">Work it out from skills and structure</label></fieldset>
 <div class="grid"><label>Rate %<input id="rate" inputmode="decimal"></label></div><div class="grid" id="builder" style="margin-top:12px"></div></section>
-<section class="pane"><h2>Plan for</h2><div class="grid"><label>Goal<select id="goal"></select></label><label>Trade hub<select id="hub"></select></label><label>Ore price<select id="field"></select></label></div>
+<section class="pane"><h2>Plan for</h2><div class="grid"><label>Goal<select id="goal"></select></label><label>Trade hub<select id="hub"></select></label><label>Ore price<select id="field"></select></label><label title="Ore costing more than this is left out, even if the plan then comes up short">Pay at most<select id="limit"></select></label></div>
 <label id="weightBox" style="margin-top:12px"><span id="weightText"></span><input id="weight" type="range" min="0" max="1" step="0.05"></label></section>
 <section class="pane full"><h2>Ores to use</h2><fieldset><legend>Grades</legend><div class="chips" id="grades"></div></fieldset><div id="ores" class="families"></div>
 <div class="chips"><button type="button" data-ores="all">All ores</button><button type="button" data-ores="none">No ores</button><button type="button" data-ores="thin" title="Turns off Spodumain, Bezdnacine, Rakovene and Talassonite">Skip rarely sold ores</button></div></section>
