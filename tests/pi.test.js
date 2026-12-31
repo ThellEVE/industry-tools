@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { piProducts, FOUND_ON, PLANETS } from '../calc/pi.js';
 import { json, prices } from './helpers.js';
 
-const items = json('data/pi.json');
+const items = json('tests/fixtures/recipes/pi.json');     // frozen with the reference results, so a recipe change in game doesn't fail the comparison
 const near = (a, b, what) => a == null || b == null ? assert.equal(a, b, what) : assert.ok(Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)), `${what}: ${a} is not ${b}`);
 const pairs = a => a.map(x => [x.id, x.qty]).sort((a, b) => a[0] - b[0]);
 
@@ -23,8 +23,8 @@ test('matches Triff.Tools for every product, planet choice and price mode', () =
   }
   assert.equal(n, 16 * 68);
 });
-test('every raw resource has at least one planet type', () => {
-  for (const i of items.filter(i => i.tier === 'P0')) assert.ok(FOUND_ON[i.id]?.every(p => PLANETS.includes(p)), i.name);
+test('every raw resource in the current data has at least one planet type', () => {
+  for (const i of json('data/pi.json').filter(i => i.tier === 'P0')) assert.ok(FOUND_ON[i.id]?.every(p => PLANETS.includes(p)), i.name);
 });
 test('a missing price is unknown, not free', () => {
   const p1 = items.find(i => i.tier === 'P1'), p = piProducts(items, { ...prices, [p1.id]: { sell: null, buy: null } }, [], 'sell');

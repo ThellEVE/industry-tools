@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { reaction, productIndex } from '../calc/reactions.js';
 import { json, prices, adjusted } from './helpers.js';
 
-const { formulas, names } = json('data/reactions.json'), byId = new Map(formulas.map(f => [f.id, f])), byProduct = productIndex(formulas);
+// frozen with the reference results, so a recipe change in game doesn't fail the comparison
+const { formulas, names } = json('tests/fixtures/recipes/reactions.json'), byId = new Map(formulas.map(f => [f.id, f])), byProduct = productIndex(formulas);
 const options = s => ({ buyAt: s.inputPricingMode, sellAt: s.outputPricingMode, rig: s.meRig === 'None' ? 'none' : s.meRig, security: s.securityStatus, costIndex: s.systemCostIndex, facilityTax: s.facilityTaxPercent, salesTax: s.taxRatePercent });
 const pairs = a => a.map(x => [x.id, x.qty]).sort((a, b) => a[0] - b[0]);
 
@@ -34,9 +35,10 @@ test('materials are rounded once for the whole job, with at least one per run', 
   assert.equal(qty(100), 9736); assert.equal(qty(5), 487);
   assert.equal(reaction({ id: 1, section: 'x', output: [34, 1], inputs: [[35, 1]] }, new Map(), prices, adjusted, { ...base, rig: 'T2', runs: 100 }).inputs[0].qty, 100);
 });
-test('chains balance: what is made is either used or left over', () => {
-  for (const f of chained) for (const runs of [1, 7, 100]) {
-    const x = run(f, { chain: true, runs, rig: 'T1' }), made = new Map(), used = new Map();
+test('chains balance in the current data: what is made is either used or left over', () => {
+  const { formulas, names } = json('data/reactions.json'), byProduct = productIndex(formulas);
+  for (const f of formulas) for (const runs of [1, 7, 100]) {
+    const x = reaction(f, byProduct, prices, adjusted, { ...base, chain: true, runs, rig: 'T1' }), made = new Map(), used = new Map();
     for (const j of x.jobs) { const [id, q] = j.formula.output; assert.ok(!made.has(id), 'one job per product'); made.set(id, q * j.runs); for (const i of j.inputs) used.set(i.id, (used.get(i.id) || 0) + i.qty); }
     const left = new Map(x.extra.map(e => [e.id, e.qty])), bought = new Map(x.inputs.map(i => [i.id, i.qty]));
     for (const [id, q] of used) assert.equal((made.get(id) || 0) + (bought.get(id) || 0) - (left.get(id) || 0), q, `${names[id]} in ${names[f.output[0]]}`);

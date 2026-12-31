@@ -28,20 +28,22 @@ const yields = (ore, batches, rate) => Object.fromEntries(MINERALS.map(m => [m, 
 const total = (rows, m) => rows.reduce((s, r) => s + r.yields[m], 0);
 
 function blend(ores, cost, weight) {
-  const scale = f => { const v = ores.map(f).filter(x => x != null), lo = Math.min(...v), span = Math.max(...v) - lo || 1; return o => (f(o) - lo) / span; };
+  const scale = f => { const v = ores.map(f), lo = Math.min(...v), span = Math.max(...v) - lo || 1; return o => (f(o) - lo) / span; };
   const c = scale(cost), v = scale(o => BATCH * o.m3);
-  return o => cost(o) == null ? null : weight * c(o) + (1 - weight) * v(o);
+  return o => weight * c(o) + (1 - weight) * v(o);
 }
 
 // ores: [{name, typeId, m3, perBatch}]. need: {mineral: units}. unitPrice: ore => price or null
-// opt: { rate, strategy: 'cost'|'m3'|'batches'|'blend', weight }. -> { rows: [{ore, batches, yields}], short: {mineral: units} }
-export function planOres(ores, need, unitPrice, opt, solver) {
-  const cost = o => { const p = unitPrice(o); return p == null ? null : BATCH * p; };
+// opt: { rate, strategy: 'cost'|'m3'|'batches'|'blend', weight }. -> { rows: [{ore, batches, yields}], short: {mineral: units}, unpriced: [ore] }
+// When cost matters, ores nobody is selling are left out of the plan and returned in unpriced.
+export function planOres(offered, need, unitPrice, opt, solver) {
+  const cost = o => BATCH * unitPrice(o), byCost = opt.strategy === 'cost' || opt.strategy === 'blend';
+  const ores = byCost ? offered.filter(o => unitPrice(o) != null) : offered, unpriced = offered.filter(o => !ores.includes(o));
   const score = { cost, m3: o => BATCH * o.m3, batches: () => 1, blend: opt.strategy === 'blend' ? blend(ores, cost, opt.weight) : null }[opt.strategy];
   const bought = new Map();
   if (MINERALS.reduce((s, m) => s + (need[m] || 0), 0) <= LP_LIMIT) {
     // The linear program gives the best mix in fractions of a batch. Rounding can leave it slightly short, which the loop below makes up.
-    const variables = Object.fromEntries(ores.map((o, i) => ['x' + i, { obj: score(o) ?? 1e12, ...Object.fromEntries(MINERALS.map(m => [m, (o.perBatch[m] || 0) * opt.rate])) }]));
+    const variables = Object.fromEntries(ores.map((o, i) => ['x' + i, { obj: score(o), ...Object.fromEntries(MINERALS.map(m => [m, (o.perBatch[m] || 0) * opt.rate])) }]));
     const s = solver.Solve({ optimize: 'obj', opType: 'min', constraints: Object.fromEntries(MINERALS.map(m => [m, { min: need[m] || 0 }])), variables });
     if (s?.feasible !== false) ores.forEach((o, i) => { const b = Math.round(s['x' + i] || 0); if (b > 0) bought.set(o, b); });
   }
@@ -51,11 +53,11 @@ export function planOres(ores, need, unitPrice, opt, solver) {
     if (left[main] <= 0) break;
     const each = o => (o.perBatch[main] || 0) * opt.rate, useful = ores.filter(o => each(o) > 0);
     if (!useful.length) break;
-    const worth = o => (score(o) ?? Infinity) / each(o), best = useful.reduce((a, o) => worth(o) < worth(a) ? o : a);
+    const worth = o => score(o) / each(o), best = useful.reduce((a, o) => worth(o) < worth(a) ? o : a);
     const batches = Math.max(1, Math.ceil(left[main] / each(best))), got = yields(best, batches, opt.rate);
     bought.set(best, (bought.get(best) || 0) + batches);
     for (const m of MINERALS) left[m] = Math.max(0, left[m] - got[m]);
   }
   const rows = [...bought].map(([ore, batches]) => ({ ore, batches, yields: yields(ore, batches, opt.rate) })).sort((a, b) => b.batches - a.batches);
-  return { rows, short: Object.fromEntries(MINERALS.map(m => [m, Math.max(0, (need[m] || 0) - total(rows, m))]).filter(([, n]) => n > 0)) };
+  return { rows, short: Object.fromEntries(MINERALS.map(m => [m, Math.max(0, (need[m] || 0) - total(rows, m))]).filter(([, n]) => n > 0)), unpriced };
 }

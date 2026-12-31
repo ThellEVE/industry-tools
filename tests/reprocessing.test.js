@@ -24,3 +24,32 @@ test('reads rates and pasted minerals the way people write them', () => {
   assert.deepEqual(['89.6', '89.6 %', '0.896', '250', 'x'].map(v => +parseRate(v).toFixed(6)), [0.896, 0.896, 0.896, 1, 0]);
   assert.deepEqual(parseNeeds('100,000 Tritanium\nPyerite\t2.500.000\nnocxium x5000\nTritanium 1\nTotal 5'), { Tritanium: 100001, Pyerite: 2500000, Nocxium: 5000 });
 });
+
+const mine = json('data/ores.json'), sell5 = o => prices[o.typeId]?.sell5 ?? null;
+const NEED = { Tritanium: 32e6, Pyerite: 8e6, Mexallon: 2.5e6, Isogen: 5e5, Nocxium: 120000, Zydrine: 25000, Megacyte: 12000, Morphite: 3000 };
+const spend = x => x.rows.reduce((s, r) => s + r.batches * 100 * sell5(r.ore), 0);
+
+test('every plan covers what was asked for, or says what is short', () => {
+  const grades = [['I'], ['I', 'II', 'III', 'IV'], ['IV']];
+  for (const g of grades) for (const strategy of ['cost', 'm3', 'batches', 'blend']) for (const need of [NEED, { Isogen: 1 }, { Tritanium: 7e9 }, { Megacyte: 99999, Morphite: 12345 }]) {
+    const x = planOres(mine.filter(o => g.includes(o.grade)), need, sell5, { rate: 0.86, strategy, weight: 0.5 }, solver);
+    for (const m of MINERALS) assert.ok(x.rows.reduce((s, r) => s + r.yields[m], 0) + (x.short[m] || 0) >= (need[m] || 0), `${m}, ${strategy}, grades ${g}`);
+    if (g[0] === 'I') assert.deepEqual(x.short, {}, `${strategy}, grades ${g}`); else assert.ok(Object.keys(x.short).every(m => m === 'Morphite'), 'only Mercoxit has no IV-Grade');
+  }
+});
+test('ores nobody is selling are left out and reported', () => {
+  const x = planOres(mine, NEED, o => o.base === 'Veldspar' ? null : sell5(o), { rate: 0.86, strategy: 'cost' }, solver);
+  assert.ok(x.rows.every(r => sell5(r.ore) != null && r.ore.base !== 'Veldspar')); assert.ok(x.unpriced.some(o => o.name === 'Veldspar IV-Grade'));
+  const none = planOres(mine, { Isogen: 5 }, () => null, { rate: 0.86, strategy: 'cost' }, solver);
+  assert.deepEqual([none.rows, none.short], [[], { Isogen: 5 }]);
+});
+test('allowing more grades never costs noticeably more', () => {
+  const cost = g => spend(planOres(mine.filter(o => g.includes(o.grade)), NEED, sell5, { rate: 0.86, strategy: 'cost' }, solver));
+  assert.ok(cost(['I', 'II', 'III', 'IV']) <= cost(['I']) * 1.001);
+});
+test('ore yields that Triff.Tools had wrong are current', () => {
+  const o = n => mine.find(x => x.name === n);
+  assert.ok(o('Crokite').perBatch.Nocxium > 0); assert.equal(o('Ueganite').typeId, 82308);
+  for (const base of new Set(mine.map(x => x.base))) assert.ok(o(base), `${base} has a base grade`);
+  assert.ok(ores.every(t => o(t.name)), 'every ore Triff.Tools offered is still here');
+});
