@@ -12,7 +12,7 @@ Three EVE Online industry calculators that run entirely in your browser. They ar
 
 - Reactions: job time, so there is no ISK per hour. Type in your system's cost index yourself.
 - Planetary industry: customs office tax, and how much your planets yield.
-- Ore reprocessing: prices are for the cheapest orders, so large plans cost more than shown. It warns you when a hub has too little on sale. Reprocessing tax is not included.
+- Ore reprocessing: costs use the cheapest 5% on sale, so buying most of what a hub has costs more than shown. The page marks those ores. Reprocessing tax is not included.
 
 ## What changed from Triff.Tools
 
@@ -32,6 +32,7 @@ The maths is tested against the original code's results. These differences are d
 **Ore reprocessing**
 - Yields and volumes come from current game data. Eight of the 28 ores were out of date. For example, Crokite was missing its Nocxium.
 - II, III and IV-Grade ores can be used. The 0-Grade ores are left out.
+- Plans never use more ore than the hub has on sale. When one grade or ore runs out, the plan moves on to the next best. Choose "Highest buy" to plan with buy orders, which have no such limit.
 - If nothing you allow makes one mineral, the rest of the plan is still worked out properly.
 - The "avg_price" option is gone. It had no data behind it.
 

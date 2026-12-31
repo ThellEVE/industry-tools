@@ -34,26 +34,40 @@ function blend(ores, cost, weight) {
 }
 
 // ores: [{name, typeId, m3, perBatch}]. need: {mineral: units}. unitPrice: ore => price or null
-// opt: { rate, strategy: 'cost'|'m3'|'batches'|'blend', weight }. -> { rows: [{ore, batches, yields}], short: {mineral: units}, unpriced: [ore] }
+// opt: { rate, strategy: 'cost'|'m3'|'batches'|'blend', weight, stock: ore => units on sale, no limit if left out }
+// -> { rows: [{ore, batches, yields}], short: {mineral: units}, unpriced: [ore] }
 // When cost matters, ores nobody is selling are left out of the plan and returned in unpriced.
 export function planOres(offered, need, unitPrice, opt, solver) {
   const cost = o => BATCH * unitPrice(o), byCost = opt.strategy === 'cost' || opt.strategy === 'blend';
   const ores = byCost ? offered.filter(o => unitPrice(o) != null) : offered, unpriced = offered.filter(o => !ores.includes(o));
   const score = { cost, m3: o => BATCH * o.m3, batches: () => 1, blend: opt.strategy === 'blend' ? blend(ores, cost, opt.weight) : null }[opt.strategy];
-  const bought = new Map(), makeable = m => ores.some(o => o.perBatch[m] > 0);     // asking for one nothing makes would sink the whole plan
-  if (MINERALS.reduce((s, m) => s + (need[m] || 0), 0) <= LP_LIMIT) {
+  const cap = new Map(ores.map(o => [o, Math.floor((opt.stock?.(o) ?? Infinity) / BATCH)])), capped = [...cap.values()].some(Number.isFinite);
+  const bought = new Map(), gives = (o, m) => (o.perBatch[m] || 0) * opt.rate;
+  if (capped || MINERALS.reduce((s, m) => s + (need[m] || 0), 0) <= LP_LIMIT) {
     // The linear program gives the best mix in fractions of a batch. Rounding can leave it slightly short, which the loop below makes up.
-    const variables = Object.fromEntries(ores.map((o, i) => ['x' + i, { obj: score(o), ...Object.fromEntries(MINERALS.map(m => [m, (o.perBatch[m] || 0) * opt.rate])) }]));
-    const s = solver.Solve({ optimize: 'obj', opType: 'min', constraints: Object.fromEntries(MINERALS.map(m => [m, { min: makeable(m) ? need[m] || 0 : 0 }])), variables });
-    if (s?.feasible !== false) ores.forEach((o, i) => { const b = Math.round(s['x' + i] || 0); if (b > 0) bought.set(o, b); });
+    const variables = {}, constraints = Object.fromEntries(MINERALS.map(m => [m, { min: need[m] || 0 }]));
+    ores.forEach((o, i) => {
+      variables['x' + i] = { obj: score(o), ...Object.fromEntries(MINERALS.map(m => [m, gives(o, m)])) };
+      if (Number.isFinite(cap.get(o))) { variables['x' + i]['cap' + i] = 1; constraints['cap' + i] = { max: cap.get(o) }; }
+    });
+    const solve = () => solver.Solve({ optimize: 'obj', opType: 'min', constraints, variables });
+    let s = solve();
+    if (s?.feasible === false) {
+      // Not everything can be had. Allow a shortfall, priced above any ore, so the plan still gets as much as it can.
+      for (const m of MINERALS) if (need[m]) variables['short' + m] = { obj: 10 * Math.max(0, ...ores.filter(o => gives(o, m)).map(o => score(o) / gives(o, m))) || 1, [m]: 1 };
+      s = solve();
+    }
+    if (s?.feasible !== false) ores.forEach((o, i) => { const b = Math.min(cap.get(o), Math.round(s['x' + i] || 0)); if (b > 0) bought.set(o, b); });
   }
-  const left = Object.fromEntries(MINERALS.filter(makeable).map(m => [m, Math.max(0, (need[m] || 0) - [...bought].reduce((s, [o, b]) => s + yields(o, b, opt.rate)[m], 0))]));
+  const left = Object.fromEntries(MINERALS.map(m => [m, Math.max(0, (need[m] || 0) - [...bought].reduce((s, [o, b]) => s + yields(o, b, opt.rate)[m], 0))]));
+  const room = o => cap.get(o) - (bought.get(o) || 0);
   for (let i = 0; i < MAX_STEPS; i++) {
     const main = Object.keys(left).reduce((a, m) => a && left[a] >= left[m] ? a : m, null);
     if (!main || left[main] <= 0) break;
-    const each = o => (o.perBatch[main] || 0) * opt.rate, useful = ores.filter(o => each(o) > 0);
-    const worth = o => score(o) / each(o), best = useful.reduce((a, o) => worth(o) < worth(a) ? o : a);
-    const batches = Math.max(1, Math.ceil(left[main] / each(best))), got = yields(best, batches, opt.rate);
+    const useful = ores.filter(o => gives(o, main) > 0 && room(o) > 0);
+    if (!useful.length) { delete left[main]; continue; }     // nothing left to buy for this one
+    const worth = o => score(o) / gives(o, main), best = useful.reduce((a, o) => worth(o) < worth(a) ? o : a);
+    const batches = Math.min(room(best), Math.max(1, Math.ceil(left[main] / gives(best, main)))), got = yields(best, batches, opt.rate);
     bought.set(best, (bought.get(best) || 0) + batches);
     for (const m in left) left[m] = Math.max(0, left[m] - got[m]);
   }

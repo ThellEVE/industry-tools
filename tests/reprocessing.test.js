@@ -58,3 +58,19 @@ test('a mineral nothing can make does not spoil the plan for the rest', () => {
   const x = go(NEED), y = go(rest);
   assert.deepEqual(x.short, { Morphite }); assert.deepEqual(x.rows, y.rows);
 });
+
+const units = (x, name) => (x.rows.find(r => r.ore.name === name)?.batches || 0) * 100;
+test('when a grade runs out, the plan falls back to the next one', () => {
+  const veld = mine.filter(o => o.base === 'Veldspar'), price = { IV: 10, III: 11, II: 12, I: 13 }, need = { Tritanium: 1e6 };
+  const go = stock => planOres(veld, need, o => price[o.grade], { rate: 0.86, strategy: 'cost', stock }, solver);
+  assert.deepEqual(go().rows.map(r => r.ore.grade), ['IV'], 'only the best value when there is plenty');
+  const x = go(o => ({ IV: 100050, III: 50000 }[o.grade] ?? 1e9));
+  assert.equal(units(x, 'Veldspar IV-Grade'), 100000, 'whole batches only'); assert.equal(units(x, 'Veldspar III-Grade'), 50000); assert.ok(units(x, 'Veldspar II-Grade') > 0); assert.deepEqual(x.short, {});
+});
+test('plans never use more than is on sale, and still get all they can', () => {
+  for (const strategy of ['cost', 'm3', 'batches', 'blend']) for (const each of [0, 900, 50000, 2e6, 1e8]) for (const need of [NEED, { Tritanium: 7e9, Megacyte: 1 }]) {
+    const at = `${strategy}, ${each} of each`, x = planOres(mine, need, sell5, { rate: 0.86, strategy, weight: 0.5, stock: () => each }, solver);
+    for (const r of x.rows) assert.ok(r.batches * 100 <= each, at);
+    for (const m in x.short) { const spare = mine.filter(o => o.perBatch[m] && !x.unpriced.includes(o) && units(x, o.name) + 100 <= each); assert.deepEqual(spare.map(o => o.name), [], `${at}: short of ${m} with ore still on sale`); }
+  }
+});
