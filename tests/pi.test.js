@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { piProducts, FOUND_ON, PLANETS } from '../calc/pi.js';
+import { piProducts, findSystem, suggestSystems, systemPlanets, FOUND_ON, PLANETS } from '../calc/pi.js';
 import { json, prices } from './helpers.js';
 
 const items = json('tests/fixtures/recipes/pi.json');     // frozen with the reference results, so a recipe change in game doesn't fail the comparison
@@ -30,4 +30,20 @@ test('a missing price is unknown, not free', () => {
   const p1 = items.find(i => i.tier === 'P1'), p = piProducts(items, { ...prices, [p1.id]: { sell: null, buy: null } }, [], 'sell');
   const user = p.find(x => x.tier === 'P2' && x.bought.some(b => b.id === p1.id));
   assert.equal(user.profit.chain, null); assert.equal(user.supply, 'unpriced'); assert.deepEqual(user.unpriced, [p1.name]);
+});
+test('a system name finds its planets, whatever the case', () => {
+  const systems = json('data/systems.json');
+  assert.equal(findSystem(systems, ' jita '), 'Jita');
+  assert.equal(findSystem(systems, 'Jit'), null); assert.equal(findSystem(systems, ''), null); assert.equal(findSystem(systems, 'constructor'), null);
+  assert.ok(suggestSystems(systems, 'jit').includes('Jita')); assert.equal(suggestSystems(systems, 'a', 5).length, 5); assert.deepEqual(suggestSystems(systems, ' '), []);
+  assert.deepEqual(systemPlanets(systems.Jita), [
+    { type: 'Barren', at: ['I', 'II', 'VIII'] }, { type: 'Gas', at: ['IV', 'V'] }, { type: 'Ice', at: ['VII'] }, { type: 'Lava', at: ['VI'] }, { type: 'Temperate', at: ['III'] }]);
+});
+test('planets that cannot have a colony are listed without a type', () => {
+  assert.deepEqual(systemPlanets('-GG-'), [{ type: 'Gas', at: ['II', 'III'] }, { type: null, at: ['I', 'IV'] }]);
+  assert.deepEqual(systemPlanets('G'.repeat(18))[0].at.slice(-5), ['XIV', 'XV', 'XVI', 'XVII', 'XVIII']);
+});
+test('every planet in the current data is a known type', () => {
+  assert.equal(new Set(PLANETS.map(p => p[0])).size, PLANETS.length);
+  for (const [name, orbits] of Object.entries(json('data/systems.json'))) assert.equal(systemPlanets(orbits).reduce((n, p) => n + p.at.length, 0), orbits.length, name);
 });

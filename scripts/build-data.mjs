@@ -1,6 +1,7 @@
 // Builds data/*.json from EVE's static data export. Run: node scripts/build-data.mjs
 // The export's item list is over 150 MB, so the pages load these small extracts instead.
 import { writeFile } from 'node:fs/promises';
+import { PLANETS } from '../calc/pi.js';
 
 const SDE = 'https://sde.evetech.net/tranquility/latest';
 const OUT = new URL('../data/', import.meta.url);
@@ -15,9 +16,10 @@ const lines = async url => {
 const table = async (file, key) => new Map((await lines(`${SDE}/${file}.jsonl`)).map(r => [r[key], r]));
 
 const [meta] = await lines('https://developers.eveonline.com/static-data/tranquility/latest.jsonl');
-const [types, groups, blueprints, materials, schematics] = await Promise.all([
+const [types, groups, blueprints, materials, schematics, solarSystems, planets] = await Promise.all([
   table('types', 'typeID'), table('groups', 'groupID'), table('blueprints', 'blueprintTypeID'),
   table('typeMaterials', 'typeID'), table('planetSchematics', 'schematicID'),
+  table('mapSolarSystems', 'solarSystemID'), table('mapPlanets', 'planetID'),
 ]);
 
 const nameOf = id => { const n = types.get(id)?.name?.en; if (!n) throw Error(`No name for type ${id}`); return n; };
@@ -57,6 +59,22 @@ const piIds = new Set([...recipes].flatMap(([id, r]) => [id, ...r.recipe.map(i =
 const pi = [...piIds].map(id => ({ id, name: nameOf(id), tier: 'P' + tierOf(id), quantity: 1, recipe: [], ...recipes.get(id) }))
   .sort((a, b) => a.tier.localeCompare(b.tier) || a.name.localeCompare(b.name));
 
+// ---------- Planets in each system ----------
+// One letter per planet, in orbit order: the first letter of its type, or "-" if the type can't have a colony.
+const LETTERS = new Map(PLANETS.map(p => [`Planet (${p})`, p[0]])), NO_COLONY = ['Planet (Shattered)', 'Planet (Scorched Barren)'];
+const orbits = new Map();
+for (const p of planets.values()) {
+  const type = nameOf(p.typeID), letter = LETTERS.get(type) ?? (NO_COLONY.includes(type) ? '-' : null);
+  if (!letter) throw Error(`New planet type: ${type}`);
+  if (!orbits.has(p.solarSystemID)) orbits.set(p.solarSystemID, []);
+  orbits.get(p.solarSystemID)[p.celestialIndex - 1] = letter;
+}
+const systems = [...orbits].map(([id, o]) => {
+  const name = solarSystems.get(id)?.name?.en;
+  if (!name || [...o].includes(undefined)) throw Error(`System ${id} has no name, or a gap in its planets`);
+  return [name, o.join('')];
+}).sort((a, b) => a[0] < b[0] ? -1 : 1);
+
 // ---------- Compressed ores ----------
 // Only ores that yield nothing but the eight minerals, which leaves out moon ore, ice and event ores.
 const ores = [], skipped = [];
@@ -72,12 +90,13 @@ for (const [typeId, t] of types) {
 ores.sort((a, b) => a.typeId - b.typeId);
 
 // ---------- Check and write ----------
-const checks = { formulas: [formulas.length, 111], 'PI items': [pi.length, 83], ores: [ores.length, 28] };
+const checks = { formulas: [formulas.length, 111], 'PI items': [pi.length, 83], ores: [ores.length, 28], systems: [systems.length, 8000] };
 for (const [k, [n, min]] of Object.entries(checks)) if (n < min) throw Error(`Only ${n} ${k}, expected at least ${min}`);
 const rows = a => '[\n' + a.map(r => JSON.stringify(r)).join(',\n') + '\n]';
 await writeFile(new URL('reactions.json', OUT), `{"formulas":${rows(formulas)},\n"names":${JSON.stringify(names)}}\n`);
 await writeFile(new URL('pi.json', OUT), rows(pi) + '\n');
+await writeFile(new URL('systems.json', OUT), `{\n${systems.map(([n, o]) => `${JSON.stringify(n)}:"${o}"`).join(',\n')}\n}\n`);
 await writeFile(new URL('ores.json', OUT), rows(ores) + '\n');
 await writeFile(new URL('meta.json', OUT), JSON.stringify({ build: meta.buildNumber, released: meta.releaseDate }) + '\n');
 const count = (a, k) => Object.entries(Object.groupBy(a, x => x[k])).map(([g, r]) => `${g} ${r.length}`).join(', ');
-console.log(`Static data build ${meta.buildNumber}\n${formulas.length} reactions: ${count(formulas, 'section')}\n${pi.length} PI items: ${count(pi, 'tier')}\n${ores.length} ores: ${count(ores, 'grade')}\nLeft out: ${skipped.join(', ') || 'none'}`);
+console.log(`Static data build ${meta.buildNumber}\n${formulas.length} reactions: ${count(formulas, 'section')}\n${pi.length} PI items: ${count(pi, 'tier')}\n${ores.length} ores: ${count(ores, 'grade')}\n${systems.length} systems with planets\nLeft out: ${skipped.join(', ') || 'none'}`);

@@ -18,6 +18,21 @@ export const FOUND_ON = {     // by item ID, as names can change
   2311: ['Gas'], // Reactive Gas
   2308: ['Lava', 'Plasma', 'Storm'], // Suspended Plasma
 };
+// systems: data/systems.json. Both ignore case, as names are typed in by hand.
+export function findSystem(systems, text) {
+  const q = text.trim().toLowerCase();
+  return q ? Object.keys(systems).find(n => n.toLowerCase() === q) ?? null : null;
+}
+export function suggestSystems(systems, text, max = 12) {
+  const q = text.trim().toLowerCase(), out = [];
+  if (q) for (const n of Object.keys(systems)) if (n.toLowerCase().startsWith(q) && out.push(n) === max) break;
+  return out;
+}
+const roman = n => [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].reduce((s, [v, r]) => { while (n >= v) { s += r; n -= v; } return s; }, '');
+// orbits: one letter per planet, such as 'BBTG'. -> [{type, at: ['I', 'II']}] by type; a null type can't have a colony
+export const systemPlanets = orbits => [...PLANETS, null]
+  .map(type => ({ type, at: [...orbits].flatMap((c, i) => c === (type ? type[0] : '-') ? [roman(i + 1)] : []) })).filter(p => p.at.length);
+
 // Which side of the market inputs are bought at and products sold at.
 export const MODES = {
   sell: { buyAt: 'sell', sellAt: 'sell' }, buy: { buyAt: 'buy', sellAt: 'buy' },

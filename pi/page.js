@@ -1,7 +1,7 @@
 import { $, esc, num, isk, profit, pct, icon, options, list, head, sortBy, compare, data, footer, priceNote, priceError } from '../lib/ui.js';
 import { store, settings } from '../lib/store.js';
 import { loadPrices, HUBS } from '../lib/prices.js';
-import { piProducts, PLANETS, MODES } from '../calc/pi.js';
+import { piProducts, findSystem, suggestSystems, systemPlanets, PLANETS, MODES } from '../calc/pi.js';
 
 const MODE_NAMES = [['sell', 'Buy and sell at Jita sell'], ['buy', 'Buy and sell at Jita buy'], ['impatient', 'Buy at sell, sell at buy (instant)'], ['patient', 'Buy at buy, sell at sell (patient)']];
 const TIERS = [['all', 'All tiers'], ['P1', 'P1'], ['P2', 'P2'], ['P3', 'P3'], ['P4', 'P4']];
@@ -9,9 +9,9 @@ const SUPPLY = { full: 'All yours', part: 'Partly yours', none: 'All bought in',
 const COLS = [['name', 'Product'], ['tier', 'Tier'], ['supply', 'P1 supply'], ['missing', 'P1 to buy'], ['chain', 'Profit from your planets'], ['all', 'Profit buying all P1'], ['step', 'Profit on the last step'], ['margin', 'Margin']];
 const TEXT = ['name', 'tier', 'supply', 'missing'], SUPPLY_ORDER = Object.keys(SUPPLY);
 
-const st = settings('pi', { planets: [], mode: 'sell', tier: 'all', supply: 'all', q: '', sort: 'chain', dir: -1 },
+const st = settings('pi', { system: '', planets: [], mode: 'sell', tier: 'all', supply: 'all', q: '', sort: 'chain', dir: -1 },
   { planets: v => v.every(p => PLANETS.includes(p)), mode: Object.keys(MODES), tier: TIERS.map(t => t[0]), supply: ['all', ...SUPPLY_ORDER], sort: COLS.map(c => c[0]), dir: [1, -1] });
-let items = [], market = null, error = '', open = 0;
+let items = [], systems = null, market = null, error = '', open = 0;
 
 const value = { name: p => p.name, tier: p => p.tier, supply: p => SUPPLY_ORDER.indexOf(p.supply), missing: p => p.bought.length, chain: p => p.profit.chain, all: p => p.profit.all, step: p => p.profit.step, margin: p => p.margin };
 const words = p => [p.name, p.tier, ...p.direct.map(x => x.name), ...p.bought.map(x => x.name), ...p.grown.map(x => x.name)].join(' ').toLowerCase();
@@ -36,6 +36,23 @@ const row = p => `<tr><td><div class="item">${icon(p.id)}<button type="button" c
 <td data-l="P1 to buy">${p.bought.length ? `${p.bought.length}<small>${esc(p.bought.slice(0, 3).map(x => x.name).join(', '))}${p.bought.length > 3 ? ', …' : ''}</small>` : '<span class="mut">None</span>'}</td>
 <td data-l="Your planets">${profit(p.profit.chain)}</td><td data-l="Buying all P1">${profit(p.profit.all)}</td><td data-l="Last step">${profit(p.profit.step)}</td><td data-l="Margin">${pct(p.margin)}</td></tr>${open === p.id ? detail(p) : ''}`;
 
+// Says what is in the chosen system, or what went wrong.
+function showSystem(problem = '') {
+  const found = st.system && systems ? systemPlanets(systems[st.system]) : [], n = found.reduce((t, p) => t + p.at.length, 0);
+  const usable = found.filter(p => p.type).map(p => `${p.type} ${list(p.at)}`).join('; '), dead = found.find(p => !p.type)?.at;
+  const text = problem || (n && `${st.system} has ${n} planet${n > 1 ? 's' : ''}.${usable && ` ${usable}.`}${dead ? ` You can’t put a colony on ${list(dead)}.` : ''}`);
+  $('systeminfo').textContent = text || ''; $('systeminfo').className = problem ? 'warn' : ''; $('systeminfo').hidden = !text;
+}
+// Naming a system picks its planet types, which can then be changed by hand. done: typing has finished
+function pickSystem(done) {
+  const text = $('system').value.trim(), name = systems && findSystem(systems, text), near = systems ? suggestSystems(systems, text) : [];
+  $('systems').innerHTML = near.length === 1 && name ? '' : options(near.map(n => [n, n]));
+  if (name && name !== st.system) st.planets = systemPlanets(systems[name]).map(p => p.type).filter(Boolean);
+  if (name && done) $('system').value = name;
+  st.system = name || '';
+  showSystem(done && systems && text && !name ? `No system called “${text}” has planets. Check the spelling.` : ''); render();
+}
+
 function render() {
   store.set('pi', st);
   $('planets').innerHTML = PLANETS.map(p => `<button type="button" value="${p}" aria-pressed="${st.planets.includes(p)}">${p}</button>`).join('') + `<button type="button" value="*">${st.planets.length === PLANETS.length ? 'Clear' : 'All'}</button>`;
@@ -57,9 +74,10 @@ async function refresh(force) {
 }
 
 $('mode').innerHTML = options(MODE_NAMES, st.mode); $('tier').innerHTML = options(TIERS, st.tier);
-$('supply').innerHTML = options([['all', 'Any'], ...Object.entries(SUPPLY)], st.supply); $('q').value = st.q;
+$('supply').innerHTML = options([['all', 'Any'], ...Object.entries(SUPPLY)], st.supply); $('q').value = st.q; $('system').value = st.system;
 for (const k of ['mode', 'tier', 'supply']) $(k).addEventListener('change', e => { st[k] = e.target.value; render(); });
 $('q').addEventListener('input', e => { st.q = e.target.value; render(); });
+$('system').addEventListener('input', () => pickSystem(false)); $('system').addEventListener('change', () => pickSystem(true));
 $('form').addEventListener('submit', e => e.preventDefault());
 $('planets').addEventListener('click', e => { const v = e.target.value; if (!v) return; st.planets = v === '*' ? (st.planets.length === PLANETS.length ? [] : [...PLANETS]) : st.planets.includes(v) ? st.planets.filter(p => p !== v) : [...st.planets, v]; render(); $('planets').querySelector(`[value="${v}"]`).focus(); });
 $('out').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.sort) sortBy(st, b.dataset.sort, TEXT); if (b.dataset.open) open = open === +b.dataset.open ? 0 : +b.dataset.open; render(); $('out').querySelector(b.dataset.sort ? `[data-sort="${b.dataset.sort}"]` : `[data-open="${b.dataset.open}"]`)?.focus({ preventScroll: true }); });
@@ -67,3 +85,5 @@ $('refresh').addEventListener('click', () => refresh(true));
 
 const [i, meta] = await Promise.all([data('pi'), data('meta')]);
 items = i; footer(meta); render(); refresh();
+try { systems = await data('systems'); pickSystem(false); }
+catch (e) { console.error(e); $('system').disabled = true; showSystem('Could not load the list of systems. Pick your planets by hand, or reload the page.'); }

@@ -5,7 +5,7 @@ Three EVE Online industry calculators that run entirely in your browser. They ar
 **Use them here: <https://thelleve.github.io/industry-tools/>**
 
 - **Reactions:** profit for every reaction formula at any number of runs, buying the intermediates or making them, with job fees, taxes and material rigs.
-- **Planetary industry:** pick your planet types to see what they can make, what you would have to buy in, and the profit.
+- **Planetary industry:** name a system, or pick your planet types by hand, to see what they can make, what you would have to buy in, and the profit.
 - **Ore reprocessing:** the cheapest or smallest load of compressed ore that covers the minerals you need.
 
 ## What they can't see
@@ -21,6 +21,9 @@ The maths is tested against the original code's results. These differences are d
 **All three**
 - Settings are saved in your browser, not in an account.
 - An item nobody is trading shows "No price". Reactions counted it as free, and ore plans gave it a huge made-up cost.
+
+**Planetary industry**
+- Naming a system picks its planet types. Shattered and Scorched Barren planets are left out, as they can't have a colony.
 
 **Reactions**
 - You choose the number of runs. Triff worked out a single run, which made chains look worse because most of each intermediate batch was wasted.
@@ -40,7 +43,7 @@ The maths is tested against the original code's results. These differences are d
 ## Where the data comes from
 
 - **Prices:** [Fuzzwork](https://market.fuzzwork.co.uk/), or [ESI](https://developers.eveonline.com/), EVE's public API, if Fuzzwork is down. Job fees use ESI's adjusted prices.
-- **Recipes:** `data/`, built from [EVE's static data](https://developers.eveonline.com/static-data) by `scripts/build-data.mjs` and refreshed weekly.
+- **Recipes, and the planets in each system:** `data/`, built from [EVE's static data](https://developers.eveonline.com/static-data) by `scripts/build-data.mjs` and refreshed weekly.
 - **Which planets have which resources:** a table in `calc/pi.js`, because the static data doesn't say.
 
 ## Changing it
